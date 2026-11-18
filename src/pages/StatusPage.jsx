@@ -8,6 +8,7 @@ import useUploadStore from '../stores/uploadStore'
 import { usePageTitle } from '../hooks/usePageTitle'
 import InstallButton from '../components/InstallButton'
 import ShopLocationBar from '../components/ShopLocationBar'
+import EcomEmbed from '../components/EcomEmbed'
 import { createRecentOrderPayload, getOrderDisplayNumber } from '../utils/orderDisplay'
 
 const StatusPage = () => {
@@ -74,7 +75,7 @@ const StatusPage = () => {
 
   useEffect(() => {
     if (!phonePeOrderId) {
-      loadJobStatus()
+      if (jobId !== 'demo' && jobId !== 'test') loadJobStatus()
       return
     }
 
@@ -127,7 +128,36 @@ const StatusPage = () => {
   useEffect(() => {
     if (phonePeOrderId) return
 
+    if (jobId === 'demo' || jobId === 'test') {
+      setJob({
+        id: 'demo',
+        job_status: 'printing',
+        filename: 'College_Project_Report_Final.pdf',
+        copies: 2,
+        paper_size: 'A4',
+        color_mode: 'Color',
+        print_type: 'Double Sided',
+        customer_name: 'Riya Sharma',
+        payment_status: 'paid',
+        total_cost: 45,
+        created_at: new Date(Date.now() - 1000 * 60 * 12).toISOString(),
+        updated_at: new Date().toISOString(),
+        shop_id: 'demo-shop',
+        shop_order_number: 'PG-7842'
+      })
+      setShop({
+        name: 'Campus Xerox & Digital Prints',
+        address: 'Near Main College Gate, FC Road, Pune',
+        phone: '9876543210'
+      })
+      setLoading(false)
+      setConnectionStatus('connected')
+      return
+    }
+
     loadJobStatus()
+
+    if (jobId === 'demo' || jobId === 'test') return
 
     // Set up real-time subscription
     
@@ -160,6 +190,7 @@ const StatusPage = () => {
   }, [jobId, phonePeOrderId])
 
   const loadJobStatus = async () => {
+    if (jobId === 'demo' || jobId === 'test') return  // Skip Supabase for demo mode
     try {
       setLoading(true)
       setError(null)
@@ -707,6 +738,13 @@ const StatusPage = () => {
             </div>
           </div>
         </div>
+
+        {/* PRINTGET Ecom Storefront — right downside the progress bar */}
+        {!isCancelled && (
+          <div className="mb-5">
+            <EcomEmbed />
+          </div>
+        )}
 
         {/* Email Notification Card */}
         {job && !job.customer_email && !isCompleted && !isCancelled && (

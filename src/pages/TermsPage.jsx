@@ -30,7 +30,7 @@ const TermsPage = () => {
                 {/* Title */}
                 <div className="mb-10">
                     <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-2">Terms & Conditions</h1>
-                    <p className="text-gray-400 text-sm">Last updated: April 30, 2026</p>
+                    <p className="text-gray-400 text-sm">Last updated: December 7, 2026</p>
                 </div>
 
                 {/* Main Content Card */}
@@ -129,18 +129,19 @@ const TermsPage = () => {
                     <div className="p-6 sm:p-8">
                         <h2 className="text-lg font-semibold text-gray-900 mb-3">5. Payments &amp; Pricing</h2>
                         <p className="text-gray-600 leading-relaxed mb-3">
-                            All prices are set by the respective print shops and are displayed clearly to you before you confirm
-                            your order. The amount shown at checkout is the final amount payable for that order.
+                            Print shop rates are set by the respective print shops, and any applicable platform or delivery
+                            charges are displayed clearly before you confirm your order. The amount shown at checkout is the
+                            final amount payable for that order.
                         </p>
                         <p className="text-gray-600 leading-relaxed mb-3">
-                            Until our online payment gateway is fully active, orders are settled directly at the print shop at the
-                            time of pickup ("<strong className="text-gray-800">Pay at Shop</strong>"). Once online payments are
-                            enabled, you will be able to pay through the supported payment methods displayed at checkout, and we
-                            will settle the amount with the print shop on your behalf.
+                            All <strong className="text-gray-800">print orders</strong> are prepaid online at checkout using
+                            UPI, PhonePe, cards, or net banking through our RBI-authorized payment gateway partner, and we settle
+                            the print payout with the selected shop. For physical <strong className="text-gray-800">stationery store orders</strong>,
+                            you may pay online via UPI or choose Cash on Delivery (COD) where supported.
                         </p>
                         <p className="text-gray-500 text-sm italic">
-                            GST is not applicable on PrintGet's services as our annual turnover is below the threshold prescribed
-                            under the GST Act. Print shops are independently responsible for any taxes that may apply to their own
+                            GST is not charged by PrintGet where our annual turnover remains below the threshold prescribed
+                            under the GST Act. Partner shops are independently responsible for any taxes applicable to their own
                             services.
                         </p>
                     </div>
@@ -177,24 +178,26 @@ const TermsPage = () => {
 
                     {/* 7. Service Delivery */}
                     <div className="p-6 sm:p-8">
-                        <h2 className="text-lg font-semibold text-gray-900 mb-3">7. Service Delivery (Pickup)</h2>
+                        <h2 className="text-lg font-semibold text-gray-900 mb-3">7. Service Delivery (Print Pickup &amp; Stationery Courier)</h2>
                         <p className="text-gray-600 leading-relaxed mb-3">
-                            PrintGet does not deliver printed documents. All orders are fulfilled through{' '}
-                            <strong className="text-gray-800">in-store pickup</strong> at the print shop you select. There is no
-                            shipping or courier component.
+                            <strong className="text-gray-800">Print orders</strong> are fulfilled exclusively through{' '}
+                            <strong className="text-gray-800">in-store pickup</strong> at the print shop you select — printed documents
+                            are not mailed or couriered. <strong className="text-gray-800">Stationery store orders</strong> are fulfilled via{' '}
+                            <strong className="text-gray-800">tracked doorstep courier delivery</strong> across serviceable Indian pincodes
+                            (free shipping on orders of ₹399 or above; ₹49 flat delivery fee below ₹399).
                         </p>
                         <ul className="space-y-2.5 text-gray-600 text-[15px]">
                             <li className="flex gap-2.5">
                                 <span className="text-blue-400 font-bold mt-0.5 shrink-0">a.</span>
-                                <span>Once your order is marked "Ready for Pickup", you (or someone you authorize) may collect it from the shop during the shop's working hours.</span>
+                                <span>Once your print order is marked "Ready for Pickup", you (or someone you authorize) may collect it from the shop during the shop's working hours.</span>
                             </li>
                             <li className="flex gap-2.5">
                                 <span className="text-blue-400 font-bold mt-0.5 shrink-0">b.</span>
-                                <span>Turnaround time is determined by each individual shop and the size of your job. PrintGet does not guarantee any specific turnaround time.</span>
+                                <span>Print turnaround time is determined by each shop and job size; stationery parcels normally dispatch within 24 hours and arrive in 2–5 business days.</span>
                             </li>
                             <li className="flex gap-2.5">
                                 <span className="text-blue-400 font-bold mt-0.5 shrink-0">c.</span>
-                                <span>Orders not picked up by the customer within a reasonable time may be discarded by the shop. PrintGet is not responsible for uncollected orders.</span>
+                                <span>Print orders not picked up by the customer within a reasonable time may be discarded by the shop. PrintGet is not responsible for uncollected orders.</span>
                             </li>
                         </ul>
                     </div>

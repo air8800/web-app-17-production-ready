@@ -360,15 +360,15 @@ const PDFEditorSheetPopup = ({
             const edits1 = { rotation: rotation1, scale: scale1, crop: cropArea1, offsetX: 0, offsetY: 0 }
             if (applyEdit) {
                 if (cropArea1) await applyEdit(pages[0], { type: 'crop', value: cropArea1 })
-                if (rotation1 !== 0) await applyEdit(pages[0], { type: 'rotate', value: rotation1 })
-                if (scale1 !== 100) await applyEdit(pages[0], { type: 'scale', value: scale1 })
+                await applyEdit(pages[0], { type: 'setRotation', value: rotation1 })
+                await applyEdit(pages[0], { type: 'scale', value: scale1 })
             }
 
             // Apply edits to page 2
             if (page2Data && pages[1] && applyEdit) {
                 if (cropArea2) await applyEdit(pages[1], { type: 'crop', value: cropArea2 })
-                if (rotation2 !== 0) await applyEdit(pages[1], { type: 'rotate', value: rotation2 })
-                if (scale2 !== 100) await applyEdit(pages[1], { type: 'scale', value: scale2 })
+                await applyEdit(pages[1], { type: 'setRotation', value: rotation2 })
+                await applyEdit(pages[1], { type: 'scale', value: scale2 })
             }
 
             // Dispatch atomic sheet update event

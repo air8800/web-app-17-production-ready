@@ -65,6 +65,24 @@ export const isShopAvailable = (shop: ShopAvailability | null | undefined): bool
   return isShopOpen(shop.operating_hours)
 }
 
+function parseMinutesOfDay(timeStr: string): number | null {
+  const match = String(timeStr || '').trim().match(/^(\d{1,2}):(\d{2})(?:\s*(am|pm))?$/i)
+  if (!match) return null
+  let hours = parseInt(match[1], 10)
+  const minutes = parseInt(match[2], 10)
+  const period = match[3]?.toLowerCase()
+  if (period === 'pm' && hours < 12) hours += 12
+  if (period === 'am' && hours === 12) hours = 0
+  if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null
+  return hours * 60 + minutes
+}
+
+function getISTMinutesOfDay(now = new Date()): number {
+  const utcMs = now.getTime() + now.getTimezoneOffset() * 60_000
+  const ist = new Date(utcMs + 330 * 60_000)
+  return ist.getHours() * 60 + ist.getMinutes()
+}
+
 /**
  * Check if a shop is currently open based on operating hours
  * @param operatingHours - Shop's operating hours object
@@ -79,15 +97,17 @@ export const isShopOpen = (operatingHours?: OperatingHours | null): boolean => {
 
   if (!hours || hours.toLowerCase() === 'closed') return false
 
-  // Parse hours (format: "9:00-18:00" or "09:00-18:00")
-  const match = hours.match(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})/)
+  // Parse hours (format: "9:00-18:00", "09:00-01:00", or "9:00 AM - 9:00 PM")
+  const match = hours.match(/(\d{1,2}:\d{2}(?:\s*[ap]m)?)\s*-\s*(\d{1,2}:\d{2}(?:\s*[ap]m)?)/i)
   if (!match) return false
 
-  const now = new Date()
-  const currentMinutes = now.getHours() * 60 + now.getMinutes()
+  const openMinutes = parseMinutesOfDay(match[1])
+  const closeMinutes = parseMinutesOfDay(match[2])
+  if (openMinutes === null || closeMinutes === null) return false
 
-  const openMinutes = parseInt(match[1]) * 60 + parseInt(match[2])
-  const closeMinutes = parseInt(match[3]) * 60 + parseInt(match[4])
-
+  const currentMinutes = getISTMinutesOfDay()
+  if (closeMinutes <= openMinutes) {
+    return currentMinutes >= openMinutes || currentMinutes < closeMinutes
+  }
   return currentMinutes >= openMinutes && currentMinutes < closeMinutes
 }

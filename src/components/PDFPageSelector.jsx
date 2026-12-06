@@ -682,9 +682,11 @@ const PDFPageSelector = ({ file, selectedPages, onPagesSelected, pageSize = DEFA
   }
 
   const jumpToPage = async (pageNumber) => {
+    const findPageEl = (num) =>
+      document.getElementById(`page-${num}`) || document.querySelector(`[data-page-num="${num}"]`)
+
     if (shouldSkipLoading) {
-      
-      const pageElement = document.getElementById(`page-${pageNumber}`)
+      const pageElement = findPageEl(pageNumber)
       if (pageElement) {
         pageElement.scrollIntoView({ behavior: 'smooth', block: 'center' })
       }
@@ -695,8 +697,7 @@ const PDFPageSelector = ({ file, selectedPages, onPagesSelected, pageSize = DEFA
     // Check if page is already loaded
     const pageExists = pages.find(p => p.pageNumber === pageNumber)
     if (pageExists) {
-      // Scroll to page
-      const pageElement = document.getElementById(`page-${pageNumber}`)
+      const pageElement = findPageEl(pageNumber)
       if (pageElement) {
         pageElement.scrollIntoView({ behavior: 'smooth', block: 'center' })
       }

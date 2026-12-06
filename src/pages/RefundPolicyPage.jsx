@@ -30,7 +30,7 @@ const RefundPolicyPage = () => {
                 {/* Title */}
                 <div className="mb-10">
                     <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-2">Refund &amp; Cancellation Policy</h1>
-                    <p className="text-gray-400 text-sm">Last updated: April 30, 2026</p>
+                    <p className="text-gray-400 text-sm">Last updated: December 7, 2026</p>
                 </div>
 
                 {/* Main Content Card */}
@@ -39,9 +39,9 @@ const RefundPolicyPage = () => {
                     {/* Intro */}
                     <div className="p-6 sm:p-8">
                         <p className="text-gray-600 leading-relaxed">
-                            At <strong className="text-gray-800">PrintGet</strong>, we deal with immediate, customised digital-to-physical
-                            printing — once paper and ink are consumed, the cost cannot be recovered. This policy explains exactly when
-                            cancellations and refunds are possible, and how to request one.
+                            At <strong className="text-gray-800">PrintGet</strong>, custom print orders consume physical paper
+                            and ink as soon as printing starts, while curated stationery orders are packed and dispatched via tracked
+                            courier. This policy explains when cancellations, replacements, and refunds apply for both services.
                         </p>
                     </div>
 
@@ -54,11 +54,15 @@ const RefundPolicyPage = () => {
                         <ul className="space-y-2.5 text-gray-600 text-[15px]">
                             <li className="flex gap-2.5">
                                 <span className="text-blue-400 font-bold mt-0.5 shrink-0">a.</span>
-                                <span><strong className="text-gray-800">Before printing starts:</strong> Once an order is confirmed, the print job is queued at the selected shop. If the shop has not yet started the physical printing process, you may contact support to cancel the order.</span>
+                                <span><strong className="text-gray-800">Print orders before printing starts:</strong> Once paid online, the print job is queued at the selected shop. If the shop has not yet started the physical printing process, you may contact support to request cancellation.</span>
                             </li>
                             <li className="flex gap-2.5">
                                 <span className="text-blue-400 font-bold mt-0.5 shrink-0">b.</span>
-                                <span><strong className="text-gray-800">After printing starts:</strong> If the shop has already started or completed the print job, the order cannot be cancelled and no refund will be issued, as physical paper and ink have been consumed.</span>
+                                <span><strong className="text-gray-800">Print orders after printing starts:</strong> If the shop has already started or completed printing, the order cannot be cancelled and no refund will be issued, as paper and ink have been consumed.</span>
+                            </li>
+                            <li className="flex gap-2.5">
+                                <span className="text-blue-400 font-bold mt-0.5 shrink-0">c.</span>
+                                <span><strong className="text-gray-800">Stationery orders before dispatch:</strong> Stationery orders may be cancelled prior to courier dispatch by emailing support@printget.in with your Order ID.</span>
                             </li>
                         </ul>
                     </div>
@@ -85,6 +89,10 @@ const RefundPolicyPage = () => {
                             <div className="flex gap-2.5">
                                 <span className="text-green-500 font-bold mt-0.5 shrink-0">•</span>
                                 <span className="text-gray-700"><strong className="text-gray-900">Payment error:</strong> Double deduction, or payment debited but the order not registered in our system.</span>
+                            </div>
+                            <div className="flex gap-2.5">
+                                <span className="text-green-500 font-bold mt-0.5 shrink-0">•</span>
+                                <span className="text-gray-700"><strong className="text-gray-900">Stationery 7-Day Replacement / Refund:</strong> Physical stationery items that arrive damaged, incomplete, or defective qualify for a free 7-day replacement (or refund to original payment method if out of stock) when reported within 7 days of delivery with photo proof.</span>
                             </div>
                         </div>
                     </div>
@@ -130,7 +138,8 @@ const RefundPolicyPage = () => {
                                 <span className="text-blue-400 font-bold mt-0.5 shrink-0">1.</span>
                                 <span>Email us at{' '}
                                     <a href="mailto:support@printget.in" className="text-blue-600 hover:underline font-medium">support@printget.in</a>{' '}
-                                    within <strong className="text-gray-800">1 hour</strong> of the transaction.
+                                    within <strong className="text-gray-800">1 hour</strong> for urgent print order issues, or within{' '}
+                                    <strong className="text-gray-800">7 days of delivery</strong> for stationery store items.
                                 </span>
                             </li>
                             <li className="flex gap-2.5">
@@ -162,11 +171,11 @@ const RefundPolicyPage = () => {
                         <ul className="space-y-2 text-gray-600 text-[15px]">
                             <li className="flex gap-2.5">
                                 <span className="text-blue-400 font-bold mt-0.5 shrink-0">•</span>
-                                <span>The amount typically reflects in your bank account within <strong className="text-gray-800">5–10 business days</strong>, depending on your bank or payment method.</span>
+                                <span>Prepaid online order refunds reflect in your UPI / card / bank account within <strong className="text-gray-800">5–7 business days</strong>, depending on your bank or payment app.</span>
                             </li>
                             <li className="flex gap-2.5">
                                 <span className="text-blue-400 font-bold mt-0.5 shrink-0">•</span>
-                                <span>Until our online payment gateway is fully active, eligible refunds are issued via direct bank transfer to the source account.</span>
+                                <span>For approved refunds on Cash on Delivery (COD) stationery orders, settlement is processed to your verified bank or UPI account within 5–7 business days.</span>
                             </li>
                         </ul>
                     </div>

@@ -22,58 +22,58 @@ import {
 } from '../lib/partnerAuthUtils.js';
 
 async function handleRequestCode(req, res) {
-  const email = normalizeEmail(req.body?.email)
+  const email = normalizeEmail(req.body?.email);
   if (!isValidEmail(email)) {
-    return res.status(400).json({ success: false, error: 'Invalid email address' })
+    return res.status(400).json({ success: false, error: 'Invalid email address' });
   }
 
-  const supabase = getSupabaseAdmin()
+  const supabase = getSupabaseAdmin();
   const { data: existing } = await supabase
     .from('partner_otp')
     .select('created_at')
     .eq('email', email)
-    .maybeSingle()
+    .maybeSingle();
 
   if (existing?.created_at) {
-    const ageMs = Date.now() - new Date(existing.created_at).getTime()
+    const ageMs = Date.now() - new Date(existing.created_at).getTime();
     if (ageMs < 60_000) {
       return res.status(429).json({
         success: false,
         error: 'Please wait a minute before requesting another code.',
-      })
+      });
     }
   }
 
-  const code = generateOtpCode()
-  await storeOtp(supabase, email, code)
-  await sendPartnerOtpEmail(email, code)
+  const code = generateOtpCode();
+  await sendPartnerOtpEmail(email, code);
+  await storeOtp(supabase, email, code);
 
   return res.status(200).json({
     success: true,
     message: 'Verification code sent from hello@printget.in',
-  })
+  });
 }
 
 async function handleVerifyCode(req, res) {
-  const email = normalizeEmail(req.body?.email)
-  const code = String(req.body?.code || '').replace(/\D/g, '').slice(0, 6)
+  const email = normalizeEmail(req.body?.email);
+  const code = String(req.body?.code || '').replace(/\D/g, '').slice(0, 6);
 
   if (!isValidEmail(email)) {
-    return res.status(400).json({ success: false, error: 'Invalid email address' })
+    return res.status(400).json({ success: false, error: 'Invalid email address' });
   }
   if (code.length !== 6) {
-    return res.status(400).json({ success: false, error: 'Enter the 6-digit code' })
+    return res.status(400).json({ success: false, error: 'Enter the 6-digit code' });
   }
 
-  const supabase = getSupabaseAdmin()
-  const otpResult = await verifyStoredOtp(supabase, email, code)
+  const supabase = getSupabaseAdmin();
+  const otpResult = await verifyStoredOtp(supabase, email, code);
   if (!otpResult.ok) {
-    return res.status(401).json({ success: false, error: otpResult.error })
+    return res.status(401).json({ success: false, error: otpResult.error });
   }
 
-  const user = await findOrCreateAuthUser(supabase, email)
-  const sessionData = await createSessionForEmail(supabase, email)
-  const needsOnboarding = await checkNeedsOnboarding(supabase, user.id)
+  const user = await findOrCreateAuthUser(supabase, email);
+  const sessionData = await createSessionForEmail(supabase, email);
+  const needsOnboarding = await checkNeedsOnboarding(supabase, user.id);
 
   return res.status(200).json({
     success: true,
@@ -81,65 +81,66 @@ async function handleVerifyCode(req, res) {
     refresh_token: sessionData.session.refresh_token,
     user: { id: user.id, email: user.email || email },
     needsOnboarding,
-  })
+  });
 }
 
 async function handleCompleteSignup(req, res) {
-  const authHeader = req.headers.authorization || ''
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null
+  const authHeader = req.headers.authorization || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
   if (!token) {
-    return res.status(401).json({ success: false, error: 'Missing authorization token' })
+    return res.status(401).json({ success: false, error: 'Missing authorization token' });
   }
 
-  const supabase = getSupabaseAdmin()
-  const { data: userData, error: userError } = await supabase.auth.getUser(token)
+  const supabase = getSupabaseAdmin();
+  const { data: userData, error: userError } = await supabase.auth.getUser(token);
   if (userError || !userData?.user) {
-    return res.status(401).json({ success: false, error: 'Invalid or expired session' })
+    return res.status(401).json({ success: false, error: 'Invalid or expired session' });
   }
 
-  const user = userData.user
-  const body = req.body || {}
-  const shopName = body.shopName?.trim() || ''
-  const ownerName = body.name?.trim() || ''
+  const user = userData.user;
+  const body = req.body || {};
+  const shopName = String(body.shopName || '').trim().slice(0, 100);
+  const ownerName = String(body.name || '').trim().slice(0, 80);
 
   const { data: shops } = await supabase
     .from('shops')
-    .select('id')
+    .select('id, name')
     .eq('owner_id', user.id)
-    .limit(1)
+    .limit(1);
 
-  const shopId = shops?.[0]?.id || body.shopId || null
+  const shopId = shops?.[0]?.id || null;
+  const resolvedShopName = shops?.[0]?.name || shopName;
 
   if (user.email) {
-    await sendPartnerWelcomeEmail(user.email, shopName, ownerName)
+    await sendPartnerWelcomeEmail(user.email, resolvedShopName, ownerName);
   }
 
   return res.status(200).json({
     success: true,
     shopId,
     message: 'Welcome email sent from hello@printget.in',
-  })
+  });
 }
 
 export default async function handler(req, res) {
-  if (cors(req, res)) return
+  if (cors(req, res)) return;
 
   if (req.method !== 'POST') {
-    return res.status(405).json({ success: false, error: 'Method not allowed' })
+    return res.status(405).json({ success: false, error: 'Method not allowed' });
   }
 
-  const action = String(req.query.action || 'request-code')
+  const action = String(req.query?.action || req.body?.action || 'request-code');
 
   try {
-    if (action === 'verify-code') return await handleVerifyCode(req, res)
-    if (action === 'complete-signup') return await handleCompleteSignup(req, res)
-    return await handleRequestCode(req, res)
+    if (action === 'request-code') return await handleRequestCode(req, res);
+    if (action === 'verify-code') return await handleVerifyCode(req, res);
+    if (action === 'complete-signup') return await handleCompleteSignup(req, res);
+    return res.status(400).json({ success: false, error: 'Unsupported auth action' });
   } catch (error) {
-    console.error(`❌ partner/auth (${action}):`, error)
+    console.error(`❌ partner/auth (${action}):`, error.message);
     return res.status(500).json({
       success: false,
       error: 'Partner auth request failed',
-      details: error.message,
-    })
+    });
   }
 }

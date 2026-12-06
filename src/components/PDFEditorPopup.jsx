@@ -220,12 +220,8 @@ const PDFEditorPopup = ({
         if (cropArea) {
           await applyEdit(pageNumber, { type: 'crop', value: cropArea })
         }
-        // CORRECTION: Use setRotation (absolute) instead of rotate (delta) to prevent double-rotation
-        // Also allow setting to 0 if the user rotated back to original
         await applyEdit(pageNumber, { type: 'setRotation', value: rotation })
-        if (scale !== 100) {
-          await applyEdit(pageNumber, { type: 'scale', value: scale })
-        }
+        await applyEdit(pageNumber, { type: 'scale', value: scale })
       }
 
       window.dispatchEvent(new CustomEvent('pdfPageEdited', {
@@ -256,11 +252,8 @@ const PDFEditorPopup = ({
           if (cropArea) {
             await applyEdit(i, { type: 'crop', value: cropArea })
           }
-          // CORRECTION: Use setRotation (absolute) instead of rotate (delta)
           await applyEdit(i, { type: 'setRotation', value: rotation })
-          if (scale !== 100) {
-            await applyEdit(i, { type: 'scale', value: scale })
-          }
+          await applyEdit(i, { type: 'scale', value: scale })
         }
       }
 

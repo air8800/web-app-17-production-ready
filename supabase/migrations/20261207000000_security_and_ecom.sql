@@ -1,0 +1,71 @@
+/*
+  Security & E-Commerce production hardening migration.
+  Safe to run multiple times (IF NOT EXISTS / conditional checks).
+*/
+
+-- ── 1. Lock down shop_order_counters from direct anon manipulation ───────────
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.tables
+    WHERE table_schema = 'public' AND table_name = 'shop_order_counters'
+  ) THEN
+    ALTER TABLE shop_order_counters ENABLE ROW LEVEL SECURITY;
+    REVOKE ALL ON TABLE shop_order_counters FROM anon, authenticated;
+  END IF;
+END $$;
+
+-- ── 2. Prevent public execution of admin/coordinate migration RPC ────────────
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.proname = 'apply_shop_coordinates'
+  ) THEN
+    REVOKE EXECUTE ON FUNCTION public.apply_shop_coordinates() FROM anon, authenticated;
+  END IF;
+END $$;
+
+-- ── 3. Authoritative E-Commerce Stationery Orders Table ──────────────────────
+CREATE TABLE IF NOT EXISTS ecom_orders (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_code text UNIQUE NOT NULL,
+  print_job_id uuid REFERENCES print_jobs(id) ON DELETE SET NULL,
+  customer_name text NOT NULL,
+  customer_phone text NOT NULL,
+  customer_email text,
+  address text NOT NULL,
+  city text NOT NULL,
+  pincode text NOT NULL,
+  items jsonb NOT NULL,
+  subtotal numeric(10, 2) NOT NULL,
+  shipping_cost numeric(10, 2) NOT NULL DEFAULT 0,
+  combo_savings numeric(10, 2) NOT NULL DEFAULT 0,
+  total_amount numeric(10, 2) NOT NULL,
+  total_meesho_cost numeric(10, 2) NOT NULL DEFAULT 0,
+  payment_method text NOT NULL DEFAULT 'UPI',
+  payment_status text NOT NULL DEFAULT 'pending',
+  order_status text NOT NULL DEFAULT 'awaiting_payment',
+  phonepe_merchant_txn_id text,
+  phonepe_txn_id text,
+  tracking_number text,
+  courier text,
+  tracking_url text,
+  shipped_at timestamptz,
+  delivered_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE ecom_orders ADD COLUMN IF NOT EXISTS tracking_url text;
+ALTER TABLE ecom_orders ADD COLUMN IF NOT EXISTS shipped_at timestamptz;
+ALTER TABLE ecom_orders ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
+
+CREATE INDEX IF NOT EXISTS idx_ecom_orders_created_at ON ecom_orders(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ecom_orders_phonepe_merchant_txn_id ON ecom_orders(phonepe_merchant_txn_id);
+CREATE INDEX IF NOT EXISTS idx_ecom_orders_print_job_id ON ecom_orders(print_job_id);
+
+-- Strictly server-managed via service_role (no anon reads of PII or wholesale costs)
+ALTER TABLE ecom_orders ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE ecom_orders FROM anon, authenticated;

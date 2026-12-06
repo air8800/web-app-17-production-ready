@@ -4,15 +4,35 @@ import nodemailer from 'nodemailer';
 
 const FROM_EMAIL = process.env.EMAIL_USER || 'hello@printget.in';
 const FROM_DOMAIN = (FROM_EMAIL.split('@')[1] || 'printget.in').toLowerCase();
-const OTP_SECRET = process.env.PARTNER_OTP_SECRET || process.env.WEBHOOK_SECRET || 'printget-partner-otp';
 const OTP_TTL_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
+
+function getOtpSecret() {
+  const configured = process.env.PARTNER_OTP_SECRET || process.env.WEBHOOK_SECRET;
+  if (configured) return configured;
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production') {
+    throw new Error('PARTNER_OTP_SECRET is not configured');
+  }
+  return 'printget-dev-partner-otp';
+}
+
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 export const transporter = nodemailer.createTransport({
   host: 'smtp.gmail.com',
   port: 465,
   secure: true,
   pool: true,
+  connectionTimeout: 8000,
+  greetingTimeout: 8000,
+  socketTimeout: 10000,
   auth: {
     user: FROM_EMAIL,
     pass: process.env.EMAIL_PASS,
@@ -30,6 +50,7 @@ export function getSupabaseAdmin() {
   });
 }
 
+// Keep CORS compatible with Electron desktop partner app (file:// / custom origin)
 export function cors(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -50,11 +71,11 @@ export function isValidEmail(email) {
 }
 
 export function generateOtpCode() {
-  return String(crypto.randomInt(100000, 999999));
+  return String(crypto.randomInt(100000, 1000000));
 }
 
 export function hashOtp(email, code) {
-  return crypto.createHash('sha256').update(`${OTP_SECRET}:${email}:${code}`).digest('hex');
+  return crypto.createHash('sha256').update(`${getOtpSecret()}:${email}:${code}`).digest('hex');
 }
 
 export async function storeOtp(supabase, email, code) {
@@ -86,35 +107,66 @@ export async function verifyStoredOtp(supabase, email, code) {
     return { ok: false, error: 'Code expired. Request a new one.' };
   }
 
-  if ((row.attempts || 0) >= MAX_ATTEMPTS) {
+  const currentAttempts = row.attempts || 0;
+  if (currentAttempts >= MAX_ATTEMPTS) {
     await supabase.from('partner_otp').delete().eq('email', email);
     return { ok: false, error: 'Too many attempts. Request a new code.' };
   }
 
-  if (row.code_hash !== hashOtp(email, code)) {
+  const expectedHash = hashOtp(email, code);
+  const hashMatch = crypto.timingSafeEqual(
+    Buffer.from(String(row.code_hash || ''), 'utf8').subarray(0, 64).length === 64
+      ? Buffer.from(String(row.code_hash), 'utf8')
+      : Buffer.alloc(64),
+    Buffer.from(expectedHash, 'utf8')
+  );
+
+  if (!hashMatch) {
     await supabase
       .from('partner_otp')
-      .update({ attempts: (row.attempts || 0) + 1 })
-      .eq('email', email);
+      .update({ attempts: currentAttempts + 1 })
+      .eq('email', email)
+      .lt('attempts', MAX_ATTEMPTS);
     return { ok: false, error: 'Invalid verification code.' };
   }
 
-  await supabase.from('partner_otp').delete().eq('email', email);
+  // Atomic consume: ensure only one concurrent verification succeeds
+  const { data: deletedRows, error: delErr } = await supabase
+    .from('partner_otp')
+    .delete()
+    .eq('email', email)
+    .eq('code_hash', row.code_hash)
+    .select('email');
+
+  if (delErr || !deletedRows || deletedRows.length === 0) {
+    return { ok: false, error: 'Verification code already used. Request a new one.' };
+  }
+
   return { ok: true };
 }
 
 export async function findOrCreateAuthUser(supabase, email) {
-  const { data: listed, error: listError } = await supabase.auth.admin.listUsers({
-    page: 1,
-    perPage: 1000,
-  });
-  if (listError) throw listError;
+  const normalizedTarget = normalizeEmail(email);
+  let page = 1;
+  const perPage = 1000;
 
-  const existing = listed?.users?.find((u) => u.email?.toLowerCase() === email);
-  if (existing) return existing;
+  while (true) {
+    const { data: listed, error: listError } = await supabase.auth.admin.listUsers({
+      page,
+      perPage,
+    });
+    if (listError) throw listError;
+
+    const users = listed?.users || [];
+    const existing = users.find((u) => u.email?.toLowerCase() === normalizedTarget);
+    if (existing) return existing;
+
+    if (users.length < perPage) break;
+    page += 1;
+  }
 
   const { data: created, error: createError } = await supabase.auth.admin.createUser({
-    email,
+    email: normalizedTarget,
     email_confirm: true,
   });
   if (createError) throw createError;
@@ -154,7 +206,7 @@ export async function checkNeedsOnboarding(supabase, userId) {
 }
 
 function preheader(text) {
-  return `<motionless style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#f1f5f9;opacity:0;">${text}</motionless>`;
+  return `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#f1f5f9;opacity:0;">${escapeHtml(text)}</div>`;
 }
 
 export async function sendPartnerOtpEmail(toEmail, code) {
@@ -162,6 +214,7 @@ export async function sendPartnerOtpEmail(toEmail, code) {
     throw new Error('EMAIL_PASS is not configured on Vercel');
   }
 
+  const safeCode = escapeHtml(code);
   const subject = 'Your PrintGet verification code';
   const html = `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#f1f5f9;font-family:sans-serif;">
     ${preheader(`Your PrintGet verification code is ${code}. It expires in 10 minutes.`)}
@@ -172,10 +225,10 @@ export async function sendPartnerOtpEmail(toEmail, code) {
       </td></tr>
       <tr><td style="padding:28px 24px;">
         <p style="color:#1e293b;font-size:15px;">Enter this code in the desktop app:</p>
-        <p style="text-align:center;font-size:36px;font-weight:800;letter-spacing:8px;color:#2563eb;">${code}</p>
+        <p style="text-align:center;font-size:36px;font-weight:800;letter-spacing:8px;color:#2563eb;">${safeCode}</p>
         <p style="color:#64748b;font-size:13px;">Expires in 10 minutes.</p>
       </td></tr>
-    </table></td></tr></table></body></html>`.replace(/<motionless/g, '<div').replace(/<\/motionless>/g, '</div>');
+    </table></td></tr></table></body></html>`;
 
   await transporter.sendMail({
     from: `"PrintGet" <${FROM_EMAIL}>`,
@@ -194,6 +247,8 @@ export async function sendPartnerWelcomeEmail(toEmail, shopName, ownerName) {
     throw new Error('EMAIL_PASS is not configured on Vercel');
   }
 
+  const safeOwner = escapeHtml(ownerName || 'there');
+  const safeShop = escapeHtml(shopName || 'Your shop');
   const subject = 'Welcome to PrintGet Shop Network';
   const html = `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#f1f5f9;font-family:sans-serif;">
     <table width="100%" cellpadding="0" cellspacing="0" style="padding:40px 16px;"><tr><td align="center">
@@ -202,8 +257,8 @@ export async function sendPartnerWelcomeEmail(toEmail, shopName, ownerName) {
         <h1 style="margin:0;font-size:22px;">Welcome aboard!</h1>
       </td></tr>
       <tr><td style="padding:28px 24px;color:#1e293b;font-size:15px;line-height:1.6;">
-        <p>Hi <strong>${ownerName || 'there'}</strong>,</p>
-        <p><strong>${shopName || 'Your shop'}</strong> is now on PrintGet. Open the desktop app to connect printers and start receiving orders.</p>
+        <p>Hi <strong>${safeOwner}</strong>,</p>
+        <p><strong>${safeShop}</strong> is now on PrintGet. Open the desktop app to connect printers and start receiving orders.</p>
       </td></tr>
     </table></td></tr></table></body></html>`;
 

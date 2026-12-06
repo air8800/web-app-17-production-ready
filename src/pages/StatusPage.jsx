@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { confirmPhonePeReturn } from '../services/paymentService'
-import { getJobStatus, getShopInfo, subscribeToJobUpdates, startJobStatusPolling, formatCurrency, updatePrintJob, updatePaymentStatus } from '../utils/supabase'
+import { getJobStatus, getShopInfo, subscribeToJobUpdates, startJobStatusPolling, formatCurrency, updatePrintJob } from '../utils/supabase'
 import { Mail, Upload, AlertCircle, RefreshCw, X, CheckCircle2, Store, Printer, Package, CreditCard, Clock, ArrowLeft, FileText, Palette, Copy as CopyIcon, User, Wifi, WifiOff, PartyPopper, HandCoins, Home } from 'lucide-react'
 import useUploadStore from '../stores/uploadStore'
 
@@ -16,11 +16,14 @@ const StatusPage = () => {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const phonePeOrderId = searchParams.get('orderId')
+  const ecomOrderIdParam = searchParams.get('ecomOrderId')
+  const ecomPpOrderIdParam = searchParams.get('ppOrderId')
   const [job, setJob] = useState(null)
   const [shop, setShop] = useState(null)
   const [loading, setLoading] = useState(true)
   const [confirmingPayment, setConfirmingPayment] = useState(!!phonePeOrderId)
   const [error, setError] = useState(null)
+  const [paymentNotice, setPaymentNotice] = useState(null)
   const [lastUpdated, setLastUpdated] = useState(new Date())
   const [connectionStatus, setConnectionStatus] = useState('connecting')
 
@@ -89,6 +92,7 @@ const StatusPage = () => {
         if (cancelled) return
 
         if (result.ok) {
+          setPaymentNotice(null)
           try {
             localStorage.setItem('printget_recent_order', JSON.stringify(createRecentOrderPayload({ id: jobId })))
             const history = JSON.parse(localStorage.getItem('printget_order_history') || '[]')
@@ -102,16 +106,16 @@ const StatusPage = () => {
           next.delete('orderId')
           setSearchParams(next, { replace: true })
         } else {
-          setError(
+          setPaymentNotice(
             result.state === 'PENDING'
               ? 'Payment is still processing. This page will update shortly.'
-              : 'Payment was not completed. You can retry from your order.'
+              : (result.message || 'Payment was not completed. Please retry to start printing.')
           )
         }
       } catch (err) {
         if (!cancelled) {
           console.error('Payment confirmation error:', err)
-          setError('Could not confirm payment. Please refresh.')
+          setPaymentNotice('Could not confirm payment yet. Please refresh or retry payment.')
         }
       } finally {
         if (!cancelled) {
@@ -293,7 +297,8 @@ const StatusPage = () => {
     setEmailError('')
     setEmailSaving(true)
     try {
-      await updatePrintJob(job.id, { customer_email: notifEmail.trim() })
+      const { error: saveErr } = await updatePrintJob(job.id, { customer_email: notifEmail.trim() })
+      if (saveErr) throw new Error(saveErr.message || 'Failed to save email')
       setEmailSaved(true)
       localStorage.setItem('printget_user_email', notifEmail.trim())
     } catch (err) {
@@ -417,6 +422,26 @@ const StatusPage = () => {
           </Link>
           <InstallButton fullOnMobile />
         </div>
+
+        {(paymentNotice || (job.payment_status !== 'paid' && !isCancelled && !isInterrupted && !isThisJobUploading)) && (
+          <div className="mb-5 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-amber-900">Payment Pending</p>
+                <p className="text-xs text-amber-800 mt-0.5">
+                  {paymentNotice || 'Complete online payment so the shop can start printing your order.'}
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => navigate(`/payment/${jobId}`)}
+              className="shrink-0 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm"
+            >
+              Pay Now
+            </button>
+          </div>
+        )}
 
         {/* Top Summary Card */}
         <div className="bg-white rounded-3xl p-5 sm:p-6 mb-5 shadow-sm border border-gray-100">
@@ -686,7 +711,9 @@ const StatusPage = () => {
                 <p className="text-xs text-gray-500 mt-0.5">
                   {(isThisJobUploading || isInterrupted || isUploadError)
                     ? 'Pending — upload in progress'
-                    : (job.payment_status === 'paid' ? 'Pay at Shop (on pickup)' : 'Pending Confirmation')}
+                    : (job.payment_status === 'paid'
+                      ? (job.payment_method === 'Pay at Shop' ? 'Pay at Shop' : 'Paid Online (PhonePe / UPI)')
+                      : 'Pending Payment')}
                 </p>
                 {job.payment_status === 'paid' && !isThisJobUploading && !isInterrupted && !isUploadError && (
                   <p className="text-[11px] text-gray-400 mt-1">{new Date(job.updated_at).toLocaleString()}</p>
@@ -742,7 +769,12 @@ const StatusPage = () => {
         {/* PRINTGET Ecom Storefront — right downside the progress bar */}
         {!isCancelled && (
           <div className="mb-5">
-            <EcomEmbed />
+            <EcomEmbed
+              job={job}
+              shop={shop}
+              ecomOrderId={ecomOrderIdParam}
+              ppOrderId={ecomPpOrderIdParam}
+            />
           </div>
         )}
 
@@ -868,7 +900,9 @@ const StatusPage = () => {
                   ? 'bg-green-100 text-green-700'
                   : 'bg-amber-100 text-amber-700'
               }`}>
-                {job.payment_status === 'paid' ? 'Pay at Shop' : 'Pending'}
+                {job.payment_status === 'paid'
+                  ? (job.payment_method === 'Pay at Shop' ? 'Pay at Shop' : 'Paid Online')
+                  : 'Pending'}
               </span>
             </div>
 

@@ -10,7 +10,7 @@ const faqs = [
         questions: [
             {
                 q: "How do I use PrintGet?",
-                a: "It's simple: upload your document, select your print settings (color/B&W, pages, etc.), choose a nearby print shop, and confirm your order. You then pay at the shop when you go to pick up your prints. Once the shop marks your order ready, you'll see the status update and you can go collect it."
+                a: "It's simple: upload your document, select your print settings (color/B&W, pages, etc.), choose a nearby print shop, and pay securely online at checkout. Once the shop prints and marks your order ready, you'll see the live status update and can walk in to collect it with zero queue."
             },
             {
                 q: "Do I need to create an account?",
@@ -40,11 +40,15 @@ const faqs = [
         ]
     },
     {
-        category: "Payments & Refunds",
+        category: "Payments, Stationery & Refunds",
         questions: [
             {
                 q: "How do I pay?",
-                a: "Right now, payment is made directly at the print shop when you collect your order — what we call 'Pay at Shop'. Online payment via our payment gateway is being set up and will be available shortly. We never store any card or banking details."
+                a: "All print orders are paid securely online at checkout using UPI, PhonePe, cards, or net banking before your shop begins printing. Curated stationery orders support instant UPI payment as well as Cash on Delivery (COD). We never store any card, UPI PIN, or banking details."
+            },
+            {
+                q: "How do Stationery Store orders deliver?",
+                a: "Curated study diaries, sticky notes, highlighters, and combos from the PrintGet Stationery Store ship directly to your home or hostel via tracked courier (free shipping on orders ₹399+ or ₹49 below ₹399). Estimated delivery is 2–5 business days, backed by a 7-day damage replacement guarantee."
             },
             {
                 q: "Can I cancel my order?",
@@ -52,11 +56,11 @@ const faqs = [
             },
             {
                 q: "Can I get a refund?",
-                a: "Refunds are evaluated case-by-case. You're eligible for a refund if the shop fails to fulfill the order (machine down, shop closed, etc.), if there's a major print defect (missing pages, illegible prints), or if there's a payment error like a double deduction. Refunds are not given for incorrect files or wrong settings selected by you. See our Refund & Cancellation Policy for full details."
+                a: "Refunds are evaluated case-by-case. You're eligible for a refund if the shop fails to fulfill the order (machine down, shop closed, etc.), if there's a major print defect (missing pages, illegible prints), or if there's a payment error like a double deduction. Stationery items also include a 7-day replacement guarantee for shipping damage. See our Refund & Cancellation Policy for full details."
             },
             {
                 q: "How do I request a refund?",
-                a: "Email us at support@printget.in within 1 hour of the transaction with your Order ID, phone number, and photographic proof of any defect. Once we validate the claim, refunds are processed manually within 5–7 business days."
+                a: "Email us at support@printget.in within 1 hour for print order issues (or within 7 days of delivery for stationery items) with your Order ID, phone number, and clear photo proof. Once approved, online refunds reflect in your original payment method within 5–7 business days."
             },
             {
                 q: "What if there is a problem with the print quality?",

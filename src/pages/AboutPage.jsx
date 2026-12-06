@@ -145,7 +145,7 @@ const AboutPage = () => {
                             </div>
                             <div className="bg-gray-50 rounded-xl p-4 flex gap-3">
                                 <div className="w-7 h-7 bg-blue-100 text-blue-700 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">5</div>
-                                <p className="text-sm text-gray-700"><strong className="text-gray-900">You pick it up &amp; pay at the shop.</strong> Currently all orders are settled at the shop counter ("Pay at Shop"). Online payment via our payment gateway is being enabled and will be available shortly.</p>
+                                <p className="text-sm text-gray-700"><strong className="text-gray-900">Pay securely online &amp; pick up without waiting.</strong> Print orders are paid online at checkout via UPI, PhonePe, or cards so shops can print immediately. Just walk in and collect when ready. Curated stationery orders also ship nationwide via tracked courier.</p>
                             </div>
                             <div className="bg-gray-50 rounded-xl p-4 flex gap-3">
                                 <div className="w-7 h-7 bg-blue-100 text-blue-700 rounded-full flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">6</div>
@@ -154,9 +154,9 @@ const AboutPage = () => {
                         </div>
                         <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 mt-5">
                             <p className="text-sm text-blue-900 leading-relaxed">
-                                <strong>How we make money:</strong> Once online payments are live, PrintGet retains a small platform
-                                fee per order; the rest is settled to the print shop. There are no hidden charges to the customer.
-                                Pricing shown at checkout is final.
+                                <strong>How we make money:</strong> PrintGet includes a small, transparent platform facilitation adjustment
+                                in checkout pricing so partner shops earn their full print rate cleanly with zero hidden deductions.
+                                The total shown at checkout is final.
                             </p>
                         </div>
                     </div>

@@ -71,7 +71,7 @@ const OrderPage = () => {
     if (waJobId) {
       import('../utils/supabase').then(({ supabase }) => {
         supabase.from('print_jobs').select('*').eq('id', waJobId).single().then(({ data }) => {
-          if (data && data.file_url === '__whatsapp__') {
+          if (data && data.file_url === '__whatsapp__' && (!data.shop_id || data.shop_id === shopId)) {
             setWaJobFilename(data.filename)
             setIsWaJobMode(true)
             
@@ -91,7 +91,7 @@ const OrderPage = () => {
         })
       })
     }
-  }, [waJobId])
+  }, [waJobId, shopId])
 
   const [showPdfEditorModal, setShowPdfEditorModal] = useState(false)
   const [pdfEditorModalPageIndex, setPdfEditorModalPageIndex] = useState(0)
@@ -146,6 +146,9 @@ const OrderPage = () => {
   const [showAltText, setShowAltText] = useState(false)
   const [backgroundUploadProgress, setBackgroundUploadProgress] = useState(0)
   const [currentUploadRef, setCurrentUploadRef] = useState(null)
+  const activeUploadObjectRef = useRef(null)
+  const activeUploadPromiseRef = useRef(null)
+  const costRequestIdRef = useRef(0)
   const uploadContextRef = useRef({ fileName: null, pendingJobId: null })
 
   // Submission popup state
@@ -220,8 +223,15 @@ const OrderPage = () => {
       setEditorType(null)
       setEditorError(null)
       setIsDirectPageEdit(false)
+      document.body.style.overflow = 'unset'
     }
   }, [modalView])
+
+  useEffect(() => {
+    return () => {
+      document.body.style.overflow = 'unset'
+    }
+  }, [])
 
   // Helpers for URL-based navigation (Enables mobile back button)
   const openModal = useCallback((view) => {
@@ -299,9 +309,8 @@ const OrderPage = () => {
   // Listen for PDF editor updates (crop, adjustments, etc.)
   useEffect(() => {
     const handlePDFEditorUpdate = (event) => {
-      if (event.detail && event.detail.editedPages) {
-        const editedPagesData = event.detail.editedPages
-
+      const editedPagesData = event.detail?.editedPages || event.detail?.editedPagesData
+      if (editedPagesData) {
         setEditedPages(prevEdited => ({
           ...prevEdited,
           ...editedPagesData
@@ -315,7 +324,6 @@ const OrderPage = () => {
           // Upload the vector-based PDF immediately
           uploadInBackground(event.detail.finalPDF)
         } else {
-          console.warn('⚠️ No finalPDF provided - falling back to regeneration (should not happen!)')
           regeneratePDFInBackground(editedPagesData)
         }
       }
@@ -331,7 +339,7 @@ const OrderPage = () => {
     if (pricing.length > 0) {
       calculateCost()
     }
-  }, [orderData.copies, orderData.paperSize, orderData.colorMode, orderData.printType, orderData.selectedPages, orderData.orderIdentification, pdfPageCount, orderData.file, pricing])
+  }, [orderData.copies, orderData.paperSize, orderData.colorMode, orderData.printType, orderData.pagesPerSheet, orderData.selectedPages, orderData.orderIdentification, pdfPageCount, orderData.file, pricing])
 
   // Alternate text labels every 4 seconds
   useEffect(() => {
@@ -541,6 +549,7 @@ const OrderPage = () => {
       return
     }
 
+    const requestId = ++costRequestIdRef.current
     const selectedCount = orderData.selectedPages.length
     const totalCount = pdfPageCount
 
@@ -551,17 +560,19 @@ const OrderPage = () => {
       paperSize: orderData.paperSize,
       colorMode: orderData.colorMode,
       printType: orderData.printType,
+      pagesPerSheet: orderData.pagesPerSheet || 1,
       copies: orderData.copies,
-      pages: pageCount
+      pages: pageCount,
+      orderIdentification: orderData.orderIdentification
     })
 
-    const identificationSlipCost = orderData.orderIdentification === 'SEPARATE_SLIP' ? (result.pricePerPage || 0) : 0
+    if (requestId !== costRequestIdRef.current) return
 
     setCostInfo({
       ...result,
-      cost: (result.cost || 0) + identificationSlipCost,
+      cost: result.cost || 0,
       calculatedForPages: pageCount,
-      identificationSlipCost,
+      identificationSlipCost: result.identificationSlipCost || 0,
       identificationSlipPages: orderData.orderIdentification === 'SEPARATE_SLIP' ? 1 : 0
     })
   }
@@ -670,9 +681,20 @@ const OrderPage = () => {
   const handleFileChange = async (filesOrFile) => {
     if (!filesOrFile) return
 
-    // Handle both single file and multiple files
-    const fileList = filesOrFile.length ? Array.from(filesOrFile) : [filesOrFile]
+    // Handle both single file and multiple files (guard empty FileList)
+    const isArrayLike = typeof filesOrFile.length === 'number' && !(filesOrFile instanceof File)
+    const fileList = isArrayLike ? Array.from(filesOrFile) : [filesOrFile]
+    if (fileList.length === 0) return
     const firstFile = fileList[0]
+    if (!firstFile) return
+
+    const isPdfFile = firstFile.type === 'application/pdf' || /\.pdf$/i.test(firstFile.name || '')
+    const isImageFile = (firstFile.type || '').startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(firstFile.name || '')
+
+    if (!isPdfFile && !isImageFile) {
+      alert('Unsupported file format. Please upload a PDF or JPG/PNG images (please save Word .doc/.docx files as PDF first).')
+      return
+    }
 
     // CHECK WHATSAPP LINK VALIDATION
     if (isWaJobMode && waJobFilename) {
@@ -688,12 +710,17 @@ const OrderPage = () => {
       setSizeWarning({ show: true, type: 'size' })
       return
     }
-    if (fileList.length > MAX_IMAGES && firstFile.type.startsWith('image/')) {
+    if (fileList.length > MAX_IMAGES && isImageFile) {
       setSizeWarning({ show: true, type: 'count' })
       return
     }
 
     // Abort previous upload if exists before starting new one
+    if (activeUploadObjectRef.current) {
+      try { activeUploadObjectRef.current.abort() } catch (e) {}
+      activeUploadObjectRef.current = null
+    }
+    activeUploadPromiseRef.current = null
     if (currentUploadRef) {
       try { currentUploadRef.abort() } catch (e) {}
       setCurrentUploadRef(null)
@@ -726,7 +753,10 @@ const OrderPage = () => {
     setUploadProgress(0)
 
     // Check if it's PDF or images
-    if (firstFile.type === 'application/pdf') {
+    if (isPdfFile) {
+      const pdfFileObj = firstFile.type === 'application/pdf'
+        ? firstFile
+        : new File([firstFile], firstFile.name, { type: 'application/pdf' })
       // =========================================================================
       // VISUAL NORMALIZATION: No longer modify the PDF file!
       // The raw PDF is sent to the desktop app, which applies transformations.
@@ -737,7 +767,7 @@ const OrderPage = () => {
 
       // Use raw file directly
       const normalizeResult = {
-        normalizedFile: firstFile,
+        normalizedFile: pdfFileObj,
         wasNormalized: false,
         pageCount: 0,
         orientations: []
@@ -752,27 +782,24 @@ const OrderPage = () => {
 
       setOrderData(prev => ({
         ...prev,
-        file: firstFile,
+        file: pdfFileObj,
         files: [],
-        filename: firstFile.name,
+        filename: pdfFileObj.name,
         selectedPages: [],
         selectedImages: []
       }))
       setShowEditor(false)
 
       // Kick off background upload immediately on file select.
-      // Big files benefit MORE from background upload, not less — they take
-      // longer to upload, so starting early while the user edits is the whole
-      // point. The previous 10MB skip defeated the purpose.
       if (!backgroundSubmission) {
-        console.warn('⚠️ [FILE-CHANGE] Background submission toggle is OFF. Background upload will be skipped. Toggle it ON in the UI to enable.')
+        console.warn('⚠️ [FILE-CHANGE] Background submission toggle is OFF.')
       } else {
-        generateInitialPDF(firstFile, [])
+        generateInitialPDF(pdfFileObj, [])
       }
-    } else if (firstFile.type.startsWith('image/')) {
+    } else if (isImageFile) {
       // Images - auto-convert to PDF
       try {
-        const allImages = fileList.filter(f => f.type.startsWith('image/'))
+        const allImages = fileList.filter(f => (f.type || '').startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(f.name || ''))
 
         // Convert images to PDF with progress tracking
         const { pdfFile, pageCount } = await convertImagesToPDFWithProgress(allImages)
@@ -982,10 +1009,7 @@ const OrderPage = () => {
           selectedPages: []
         }))
       }
-      setShowEditor(false)
-      setEditorType(null)
-      setEditorError(null)
-      setIsDirectPageEdit(false) // Reset direct page edit flag
+      closeModal()
     } catch (error) {
       console.error('❌ Error saving edits:', error)
       setEditorError('Failed to save edits: ' + error.message)
@@ -1043,6 +1067,15 @@ const OrderPage = () => {
     window.dispatchEvent(new CustomEvent('pdfCleared'))
 
     // 6. Abort any current background upload if it exists
+    if (activeUploadObjectRef.current) {
+      try {
+        activeUploadObjectRef.current.abort()
+      } catch (e) {
+        console.warn('⚠️ Error aborting upload:', e)
+      }
+      activeUploadObjectRef.current = null
+    }
+    activeUploadPromiseRef.current = null
     if (currentUploadRef) {
       try {
         currentUploadRef.abort()
@@ -1120,115 +1153,102 @@ const OrderPage = () => {
   }
 
   // Upload file in background immediately after PDF is ready
-  const uploadInBackground = async (file, force = false) => {
-    if (!file) {
-      console.warn('🛑 [BG-UPLOAD] No file provided, aborting')
-      return
-    }
-    if (!shopId) {
-      console.warn('🛑 [BG-UPLOAD] No shopId yet, aborting')
-      return
-    }
-    if (!backgroundSubmission && !force) {
-      console.warn('🛑 [BG-UPLOAD] Background submission is OFF in settings. Toggle it ON to enable instant submit.')
-      return
-    }
-
-    setIsUploading(true)
-    setUploadProgress(0)
-    setBackgroundUploadProgress(0)
-    // Tell uploadStore we are uploading (no jobId yet — submit hasn't happened)
-    startUpload(null)
+  const uploadInBackground = (file, force = false) => {
+    if (!file || !shopId) return Promise.resolve(null)
+    if (!backgroundSubmission && !force) return Promise.resolve(null)
 
     const originalName = file.name || 'document.pdf'
     const fileName = `${shopId}/${Date.now()}_${sanitizeFilename(originalName)}`
-    uploadContextRef.current = { fileName, pendingJobId: null }
 
-    try {
-      setSubmitPopupMessage('Uploading in background...')
+    const run = async () => {
+      setIsUploading(true)
+      setUploadProgress(0)
+      setBackgroundUploadProgress(0)
+      startUpload(null)
+      uploadContextRef.current = { fileName, pendingJobId: null }
 
-      // Generate a consistent filename for this upload session to enable TUS resumption
-      localStorage.setItem('printget_active_upload_name', fileName)
+      try {
+        setSubmitPopupMessage('Uploading in background...')
+        localStorage.setItem('printget_active_upload_name', fileName)
 
-      let uploadRef = null
-      const uploadResult = await uploadFileChunked(
-        file,
-        shopId,
-        (bytesUploaded, bytesTotal, percentage) => {
-          const progress = parseFloat(percentage)
-          setUploadProgress(progress)
-          setBackgroundUploadProgress(progress)
-          setSubmitPopupMessage(`Uploading... ${percentage}%`)
-          // Feed progress to global store — StatusPage reads from here
-          setUploadStoreProgress(progress)
-          // Store progress for history page
-          localStorage.setItem('printget_active_upload_progress', percentage)
-        },
-        (upload) => {
-          uploadRef = upload
-          setCurrentUploadRef(upload)
-        },
-        fileName // Pass the custom filename for resumption
-      )
+        const uploadResult = await uploadFileChunked(
+          file,
+          shopId,
+          (bytesUploaded, bytesTotal, percentage) => {
+            if (uploadContextRef.current.fileName !== fileName) return
+            const progress = parseFloat(percentage)
+            setUploadProgress(progress)
+            setBackgroundUploadProgress(progress)
+            setSubmitPopupMessage(`Uploading... ${percentage}%`)
+            setUploadStoreProgress(progress)
+            localStorage.setItem('printget_active_upload_progress', percentage)
+          },
+          (upload) => {
+            activeUploadObjectRef.current = upload
+            setCurrentUploadRef(upload)
+          },
+          fileName
+        )
 
-      if (uploadResult.error) {
-        console.error('❌ Background upload failed:', uploadResult.error)
-        setPreUploadedFileUrl(null)
-        preUploadedFileUrlRef.current = null
+        if (uploadResult.error) {
+          console.error('❌ Background upload failed:', uploadResult.error)
+          if (uploadContextRef.current.fileName === fileName) {
+            setPreUploadedFileUrl(null)
+            preUploadedFileUrlRef.current = null
+            setCurrentUploadRef(null)
+            activeUploadObjectRef.current = null
+            setUploadError(uploadResult.error.message || 'Upload failed')
+          }
+          return null
+        }
+
+        if (uploadContextRef.current.fileName !== fileName) {
+          return null
+        }
+
+        const publicUrl = uploadResult.data.publicUrl
+        setPreUploadedFileUrl(publicUrl)
+        preUploadedFileUrlRef.current = publicUrl
+        setUploadProgress(100)
+        setBackgroundUploadProgress(100)
+        setSubmitPopupMessage('✅ Ready to submit!')
         setCurrentUploadRef(null)
-        setUploadError(uploadResult.error.message || 'Upload failed')
-        // If submit already happened, mark the DB job as error
+        activeUploadObjectRef.current = null
+
         const pendingJobId = uploadContextRef.current.pendingJobId || useUploadStore.getState().pendingJobId
         if (pendingJobId) {
-          updatePrintJob(pendingJobId, { job_status: 'error' }).catch(() => { })
+          const { error: updErr } = await updatePrintJob(pendingJobId, { file_url: publicUrl, job_status: 'pending' })
+          if (updErr) console.error('❌ Failed to attach uploaded file URL:', updErr)
+          localStorage.removeItem(`printget_upload_name_${pendingJobId}`)
+          localStorage.removeItem(`printget_upload_progress_${pendingJobId}`)
         }
-        return
-      }
 
-      const publicUrl = uploadResult.data.publicUrl
-      setPreUploadedFileUrl(publicUrl)
-      preUploadedFileUrlRef.current = publicUrl
-      setUploadProgress(100)
-      setBackgroundUploadProgress(100)
-      setSubmitPopupMessage('✅ Ready to submit!')
-      setCurrentUploadRef(null)
-
-      // If submit already happened, update the DB record with the real URL
-      const pendingJobId = uploadContextRef.current.pendingJobId || useUploadStore.getState().pendingJobId
-      if (pendingJobId) {
-        try {
-          await updatePrintJob(pendingJobId, { file_url: publicUrl, job_status: 'pending' })
-        } catch (e) {
-          // Silent fail — the shop operator can still see the order
+        finishUpload()
+        localStorage.removeItem('printget_active_upload_name')
+        localStorage.removeItem('printget_active_upload_progress')
+        return publicUrl
+      } catch (error) {
+        if (error.message && error.message.includes('aborted')) {
+          // Intentionally aborted
+        } else {
+          console.error('❌ Background upload error:', error)
+          setUploadError(error.message || 'Upload failed')
+        }
+        setSubmitPopupMessage('')
+        setCurrentUploadRef(null)
+        activeUploadObjectRef.current = null
+        return null
+      } finally {
+        if (uploadContextRef.current.fileName === fileName) {
+          uploadContextRef.current = { fileName: null, pendingJobId: null }
+          setIsUploading(false)
         }
       }
-
-      finishUpload()
-
-      // Clean up persistence
-      const currentJobId = pendingJobId
-      if (currentJobId) {
-        localStorage.removeItem(`printget_upload_name_${currentJobId}`)
-        localStorage.removeItem(`printget_upload_progress_${currentJobId}`)
-      }
-      localStorage.removeItem('printget_active_upload_name')
-      localStorage.removeItem('printget_active_upload_progress')
-
-    } catch (error) {
-      if (error.message && error.message.includes('aborted')) {
-        // Upload was intentionally aborted, no-op
-      } else {
-        console.error('❌ Background upload error:', error)
-        setUploadError(error.message || 'Upload failed')
-      }
-      setSubmitPopupMessage('')
-      setCurrentUploadRef(null)
-    } finally {
-      if (uploadContextRef.current.fileName === fileName) {
-        uploadContextRef.current = { fileName: null, pendingJobId: null }
-      }
-      setIsUploading(false)
     }
+
+    const promise = run()
+    activeUploadPromiseRef.current = promise
+    return promise
   }
 
   const regeneratePDFInBackground = async (editedPagesData) => {
@@ -1467,9 +1487,20 @@ const OrderPage = () => {
   }
 
   const handleSubmitOrder = async () => {
-    // Validate
+    if (shop && !isShopAvailable(shop)) {
+      alert('This shop is currently closed or offline. Please choose an open shop or wait until opening hours.')
+      return
+    }
+
+    const numericCopies = parseInt(orderData.copies, 10)
+    if (!Number.isFinite(numericCopies) || numericCopies < 1) {
+      alert('Please enter at least 1 copy')
+      return
+    }
+
     if (orderData.file) {
-      if (orderData.file.type === 'application/pdf' && orderData.selectedPages.length === 0) {
+      const isPdf = orderData.file.type === 'application/pdf' || /\.pdf$/i.test(orderData.file.name || '')
+      if (isPdf && orderData.selectedPages.length === 0) {
         alert('Please select at least one page to print')
         return
       }
@@ -1486,7 +1517,6 @@ const OrderPage = () => {
     setIsSubmitting(true)
 
     try {
-      // Export recipe (edit metadata for desktop app — raw file is already uploaded)
       let recipe = null
       let hasEdits = false
       if (USE_NEW_PDF_CONTROLLER && controller) {
@@ -1503,10 +1533,10 @@ const OrderPage = () => {
       // ── WHATSAPP ZERO-STORAGE LINK MODE ──
       if (isWaJobMode && waJobId) {
         setShowSubmitPopup(true)
-        setSubmitPopupMessage('Applying configurations to WhatsApp file...')
-        
-        await updatePrintJob(waJobId, {
-          copies: orderData.copies,
+        setSubmitPopupMessage('Preparing your WhatsApp print order...')
+
+        const { error: waErr } = await updatePrintJob(waJobId, {
+          copies: numericCopies,
           paper_size: orderData.paperSize,
           color_mode: orderData.colorMode,
           print_type: orderData.printType,
@@ -1520,108 +1550,62 @@ const OrderPage = () => {
           order_identification: orderData.orderIdentification,
           recipe: recipe ? JSON.stringify(recipe) : null,
           has_edits: hasEdits,
-          payment_method: orderData.paymentMethod === 'ONLINE' ? 'PhonePe' : 'Pay at Shop',
-          job_status: 'pending' // Moves it out of 'configuring' state so Desktop App will print it
+          payment_method: 'PhonePe',
+          job_status: 'pending'
         })
+        if (waErr) throw new Error(waErr.message || 'Could not update WhatsApp order')
 
-        if (orderData.paymentMethod === 'ONLINE') {
-          try {
-            await startPhonePeCheckoutForJob(waJobId)
-          } catch (payErr) {
-            navigate(`/payment/${waJobId}`)
-          }
-        } else {
-          navigate(`/status/${waJobId}`)
-        }
-        return
-      }
-
-      // ── Case A: Background upload already finished ──
-      // The file has been uploading since the user selected it.
-      // If it's done by now, we can use the real URL immediately.
-      if (preUploadedFileUrl) {
-        const jobResult = await submitPrintJobImmediate({
-          shop_id: shopId,
-          filename: orderData.filename,
-          copies: orderData.copies,
-          paper_size: orderData.paperSize,
-          color_mode: orderData.colorMode,
-          print_type: orderData.printType,
-          pages_per_sheet: orderData.pagesPerSheet,
-          customer_name: orderData.customerName.trim() || null,
-          customer_email: orderData.customerEmail || null,
-          customer_phone: orderData.customerPhone || null,
-          total_cost: costInfo.cost,
-          selected_pages: orderData.selectedPages,
-          total_pages: pdfPageCount,
-          order_identification: orderData.orderIdentification,
-          recipe: recipe ? JSON.stringify(recipe) : null,
-          has_edits: hasEdits,
-          payment_method: orderData.paymentMethod === 'ONLINE' ? 'PhonePe' : 'Pay at Shop',
-          payment_status: 'pending'
-        })
-        if (jobResult.error) throw new Error(jobResult.error.message)
-        const jobId = jobResult.data.id
-
-        if (isWaJobMode && waJobId) {
-          import('../utils/supabase').then(({ supabase }) => {
-            supabase.from('print_jobs').delete().eq('id', waJobId).then(() => console.log('Deleted old WA job'))
-          })
-        }
-
-        localStorage.setItem('printget_recent_order', JSON.stringify(createRecentOrderPayload(jobResult.data, { shopId })))
         try {
+          localStorage.setItem('printget_recent_order', JSON.stringify(createRecentOrderPayload({ id: waJobId, shop_id: shopId }, { shopId })))
           const history = JSON.parse(localStorage.getItem('printget_order_history') || '[]')
-          if (!history.includes(jobId)) { history.push(jobId); localStorage.setItem('printget_order_history', JSON.stringify(history)) }
+          if (!history.includes(waJobId)) { history.push(waJobId); localStorage.setItem('printget_order_history', JSON.stringify(history)) }
         } catch (_) { }
 
-        startUpload(jobId)
-        finishUpload()
-
-        if (orderData.paymentMethod === 'ONLINE') {
-          updatePrintJob(jobId, { file_url: preUploadedFileUrl, job_status: 'pending' }).catch((e) =>
-            console.error('Post-submit file_url update failed:', e)
-          )
-          try {
-            await startPhonePeCheckoutForJob(jobId)
-          } catch (payErr) {
-            console.error('PhonePe redirect failed:', payErr)
-            navigate(`/payment/${jobId}`)
-          }
-        } else {
-          await updatePrintJob(jobId, { file_url: preUploadedFileUrl, job_status: 'pending' })
-          navigate(`/status/${jobId}`)
+        try {
+          await startPhonePeCheckoutForJob(waJobId)
+        } catch (payErr) {
+          console.error('PhonePe redirect failed:', payErr)
+          navigate(`/payment/${waJobId}`)
         }
         return
       }
 
-      // ── Fallback Case: Upload never started or failed ──
-      if (!isUploading && !preUploadedFileUrl) {
-        let fileToUpload = null
-        if (orderData.file) {
-          fileToUpload = readyPDFBlob || orderData.file
-        } else if (orderData.files && orderData.files.length > 0) {
-          if (readyPDFBlob) {
+      // ── ENSURE FILE IS FULLY UPLOADED BEFORE OPENING PHONEPE ──
+      let finalFileUrl = preUploadedFileUrlRef.current || preUploadedFileUrl
+      if (!finalFileUrl) {
+        setShowSubmitPopup(true)
+        setSubmitPopupMessage('Uploading your file before payment...')
+        let uploadPromise = activeUploadPromiseRef.current
+        if (!uploadPromise) {
+          let fileToUpload = null
+          if (orderData.file) {
+            fileToUpload = readyPDFBlob || orderData.file
+          } else if (orderData.files && orderData.files.length > 0 && readyPDFBlob) {
             fileToUpload = readyPDFBlob
-          } else {
-            throw new Error('Please process images to PDF first')
           }
+          if (!fileToUpload) {
+            throw new Error('No valid file to upload')
+          }
+          uploadPromise = uploadInBackground(fileToUpload, true)
         }
-
-        if (fileToUpload) {
-          uploadInBackground(fileToUpload, true) // Force start
-        } else {
-          throw new Error('No valid file to upload')
+        finalFileUrl = await uploadPromise
+        if (!finalFileUrl) {
+          finalFileUrl = preUploadedFileUrlRef.current
         }
       }
 
-      // ── Case B: Upload still in progress (or just started) ──
-      // Create the DB record now, tell uploadStore the pendingJobId,
-      // and navigate. uploadInBackground will update the DB when it finishes.
-      const jobResult = await submitPrintJobImmediate({
+      if (!finalFileUrl) {
+        throw new Error('File upload did not finish. Please check your connection and try again.')
+      }
+
+      setShowSubmitPopup(true)
+      setSubmitPopupMessage('Creating your order & opening PhonePe...')
+
+      const jobResult = await submitPrintJob({
         shop_id: shopId,
         filename: orderData.filename,
-        copies: orderData.copies,
+        file_url: finalFileUrl,
+        copies: numericCopies,
         paper_size: orderData.paperSize,
         color_mode: orderData.colorMode,
         print_type: orderData.printType,
@@ -1635,30 +1619,11 @@ const OrderPage = () => {
         order_identification: orderData.orderIdentification,
         recipe: recipe ? JSON.stringify(recipe) : null,
         has_edits: hasEdits,
-        payment_method: orderData.paymentMethod === 'ONLINE' ? 'PhonePe' : 'Pay at Shop',
+        payment_method: 'PhonePe',
         payment_status: 'pending'
       })
       if (jobResult.error) throw new Error(jobResult.error.message)
       const jobId = jobResult.data.id
-
-      if (isWaJobMode && waJobId) {
-        import('../utils/supabase').then(({ supabase }) => {
-          supabase.from('print_jobs').delete().eq('id', waJobId).then(() => console.log('Deleted old WA job'))
-        })
-      }
-
-      const activeFileName = localStorage.getItem('printget_active_upload_name')
-      if (activeFileName) {
-        localStorage.setItem(`printget_upload_name_${jobId}`, activeFileName)
-        const activeProgress = localStorage.getItem('printget_active_upload_progress')
-        if (activeProgress) {
-          localStorage.setItem(`printget_upload_progress_${jobId}`, activeProgress)
-        }
-      }
-
-      uploadContextRef.current.pendingJobId = jobId
-      setPendingJobId(jobId)
-      startUpload(jobId)
 
       localStorage.setItem('printget_recent_order', JSON.stringify(createRecentOrderPayload(jobResult.data, { shopId })))
       try {
@@ -1666,18 +1631,17 @@ const OrderPage = () => {
         if (!history.includes(jobId)) { history.push(jobId); localStorage.setItem('printget_order_history', JSON.stringify(history)) }
       } catch (_) { }
 
-      if (orderData.paymentMethod === 'ONLINE') {
-        try {
-          await startPhonePeCheckoutForJob(jobId)
-        } catch (payErr) {
-          console.error('PhonePe redirect failed:', payErr)
-          navigate(`/payment/${jobId}`)
-        }
-      } else {
-        navigate(`/status/${jobId}`)
-      }
+      startUpload(jobId)
+      finishUpload()
 
+      try {
+        await startPhonePeCheckoutForJob(jobId)
+      } catch (payErr) {
+        console.error('PhonePe redirect failed:', payErr)
+        navigate(`/payment/${jobId}`)
+      }
     } catch (error) {
+      setShowSubmitPopup(false)
       alert('Failed to submit order: ' + error.message)
       setIsSubmitting(false)
     }
@@ -2094,12 +2058,12 @@ const OrderPage = () => {
 
         {/* Shop Info Popup */}
         {showInfoPopup && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" onClick={() => setShowInfoPopup(false)}>
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4" onClick={closeModal}>
             <div className="bg-white rounded-lg shadow-xl max-w-md w-full max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
               <div className="sticky top-0 bg-white border-b border-gray-200 p-4 flex items-center justify-between">
                 <h2 className="text-lg font-bold text-gray-900">Shop Information</h2>
                 <button
-                  onClick={() => setShowInfoPopup(false)}
+                  onClick={closeModal}
                   className="text-gray-500 hover:text-gray-700 text-2xl"
                 >
                   ×
@@ -2109,11 +2073,9 @@ const OrderPage = () => {
               <div className="p-4 space-y-4">
                 {/* Contact Info */}
                 <div>
-                  <h3 className="font-semibold text-gray-900 mb-2">Contact</h3>
+                  <h3 className="font-semibold text-gray-900 mb-2">Location</h3>
                   <p className="text-sm text-gray-600 mb-1">{shop.address}</p>
                   <ShopLocationBar shop={shop} variant="inline" />
-                  <p className="text-sm text-blue-600 mt-2">{shop.phone}</p>
-                  {shop.email && <p className="text-sm text-gray-600">{shop.email}</p>}
                 </div>
 
                 {/* Services */}
@@ -2122,7 +2084,7 @@ const OrderPage = () => {
                   <div className="space-y-2">
                     <div className="flex items-center">
                       <div className="w-1.5 h-1.5 bg-blue-600 rounded-full mr-2"></div>
-                      <span className="text-sm">Document Printing (PDF, Word, Images)</span>
+                      <span className="text-sm">Document Printing (PDF &amp; Images)</span>
                     </div>
                     <div className="flex items-center">
                       <div className="w-1.5 h-1.5 bg-blue-600 rounded-full mr-2"></div>
@@ -2299,7 +2261,7 @@ const OrderPage = () => {
                         handleFileChange(e.target.files)
                         e.target.value = '' // Clear input so same file can be re-selected
                       }}
-                      accept=".pdf,.doc,.docx,.jpg,.png,.jpeg"
+                      accept=".pdf,.jpg,.png,.jpeg,application/pdf,image/jpeg,image/png"
                     multiple
                     className="hidden"
                     id="file-upload"
@@ -2725,7 +2687,7 @@ const OrderPage = () => {
                   <label className="block text-xs font-medium text-gray-700 mb-1.5">Copies</label>
                   <div className="flex items-center gap-3">
                     <button
-                      onClick={() => setOrderData(prev => ({ ...prev, copies: Math.max(1, prev.copies - 1) }))}
+                      onClick={() => setOrderData(prev => ({ ...prev, copies: Math.max(1, (parseInt(prev.copies, 10) || 1) - 1) }))}
                       className="w-12 h-10 flex items-center justify-center bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700 font-bold text-xl transition-all flex-shrink-0"
                     >
                       −
@@ -2740,19 +2702,23 @@ const OrderPage = () => {
                         if (val === '' || val === '0') {
                           setOrderData(prev => ({ ...prev, copies: '' }))
                         } else {
-                          setOrderData(prev => ({ ...prev, copies: parseInt(val) || 1 }))
+                          const parsed = parseInt(val, 10)
+                          setOrderData(prev => ({ ...prev, copies: Number.isFinite(parsed) ? Math.min(1000, Math.max(1, parsed)) : 1 }))
                         }
                       }}
                       onBlur={(e) => {
-                        if (e.target.value === '' || parseInt(e.target.value) < 1) {
+                        const parsed = parseInt(e.target.value, 10)
+                        if (!Number.isFinite(parsed) || parsed < 1) {
                           setOrderData(prev => ({ ...prev, copies: 1 }))
+                        } else if (parsed > 1000) {
+                          setOrderData(prev => ({ ...prev, copies: 1000 }))
                         }
                       }}
                       onFocus={(e) => e.target.select()}
                       className="flex-1 text-center p-2.5 border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all font-semibold text-base"
                     />
                     <button
-                      onClick={() => setOrderData(prev => ({ ...prev, copies: Math.min(1000, prev.copies + 1) }))}
+                      onClick={() => setOrderData(prev => ({ ...prev, copies: Math.min(1000, (parseInt(prev.copies, 10) || 1) + 1) }))}
                       className="w-12 h-10 flex items-center justify-center bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700 font-bold text-xl transition-all flex-shrink-0"
                     >
                       +
@@ -2953,7 +2919,7 @@ const OrderPage = () => {
                     </span>
                   </div>
                   <span className="text-[14px] font-bold text-blue-700 leading-tight truncate">
-                    {orderData.paymentMethod === 'ONLINE' ? 'Pay Online' : 'Pay at Shop'}
+                    Pay Online (PhonePe / UPI)
                   </span>
                 </div>
 
@@ -2969,45 +2935,27 @@ const OrderPage = () => {
               {/* Expandable Details - with ID for tour */}
               <div id="pricing-info" className={`payment-grid-container ${isCostBreakupExpanded ? 'is-expanded' : ''}`}>
                 <div className="payment-grid-content">
-                  <div className="border-t border-blue-100 px-3 pb-3 pt-3 space-y-3">
-                    <p className="text-xs font-medium text-gray-700">Select Payment Method</p>
-                    
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        onClick={() => setOrderData(prev => ({ ...prev, paymentMethod: 'ONLINE' }))}
-                        className={`flex items-center justify-center gap-2 text-xs p-2.5 rounded-lg border transition-all ${
-                          orderData.paymentMethod === 'ONLINE'
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                            : 'bg-white text-gray-700 border-gray-200 hover:border-blue-300 hover:bg-blue-50'
-                        }`}
-                      >
-                        <Zap className="w-4 h-4" />
-                        <span className="font-semibold">Pay Online</span>
-                      </button>
-                      
-                      <button
-                        onClick={() => setOrderData(prev => ({ ...prev, paymentMethod: 'SHOP' }))}
-                        className={`flex items-center justify-center gap-2 text-xs p-2.5 rounded-lg border transition-all ${
-                          orderData.paymentMethod === 'SHOP'
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                            : 'bg-white text-gray-700 border-gray-200 hover:border-blue-300 hover:bg-blue-50'
-                        }`}
-                      >
-                        <HandCoins className="w-4 h-4" />
-                        <span className="font-semibold">Pay at Shop</span>
-                      </button>
+                  <div className="border-t border-blue-100 px-3 pb-3 pt-3 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs bg-blue-50/70 text-blue-900 p-2.5 rounded-lg border border-blue-100">
+                      <span className="flex items-center gap-1.5 font-semibold">
+                        <Zap className="w-3.5 h-3.5 text-blue-600" />
+                        Instant Prepaid Print (PhonePe / UPI)
+                      </span>
+                      <span className="font-bold">{formatCurrency(costInfo.cost)}</span>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs bg-gray-50 p-2 rounded-lg border border-gray-100 mt-2">
-                      <span className="text-gray-600">{orderData.paymentMethod === 'ONLINE' ? 'Total payable online:' : 'Total payable at shop:'}</span>
-                      <span className="font-bold text-gray-900">{formatCurrency(costInfo.cost)}</span>
-                    </div>
+                    {costInfo.savings > 0 && (
+                      <div className="flex items-center justify-between text-[11px] bg-green-50 p-2 rounded-lg border border-green-100 text-green-800">
+                        <span className="font-semibold">Bulk print savings applied</span>
+                        <span className="font-bold">-{formatCurrency(costInfo.savings)}</span>
+                      </div>
+                    )}
 
                     {orderData.orderIdentification === 'SEPARATE_SLIP' && (
                       <div className="flex items-center justify-between text-[11px] bg-amber-50 p-2 rounded-lg border border-amber-100">
                         <span className="text-amber-800">Separate order slip</span>
                         <span className="font-bold text-amber-900">
-                          {costInfo.identificationSlipCost > 0 ? formatCurrency(costInfo.identificationSlipCost) : '+1 page'}
+                          {costInfo.identificationSlipCost > 0 ? formatCurrency(costInfo.identificationSlipCost) : '+1 slip'}
                         </span>
                       </div>
                     )}
@@ -3068,18 +3016,26 @@ const OrderPage = () => {
             </div>
           </div>
 
+          {shop && !isShopAvailable(shop) && (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-xs text-red-700 font-medium text-center">
+              This shop is currently closed or offline. You can prepare your settings, and submit once it opens.
+            </div>
+          )}
+
           {/* Submit Button */}
           <button
             onClick={handleSubmitOrder}
             disabled={
               isSubmitting ||
               !agreedToTerms ||
+              (shop && !isShopAvailable(shop)) ||
+              (parseInt(orderData.copies, 10) || 0) < 1 ||
               (!orderData.file && (!orderData.files || orderData.files.length === 0)) ||
               costInfo.cost <= 0 ||
               (orderData.file?.type === 'application/pdf' && orderData.selectedPages.length === 0) ||
               (orderData.files?.length > 0 && orderData.selectedImages.length === 0)
             }
-            className={`w-full flex items-center justify-center gap-2 min-h-[48px] py-3 px-4 rounded-xl font-bold text-base transition-colors shadow-lg active:scale-[0.98] ${isSubmitting || !agreedToTerms || costInfo.cost <= 0
+            className={`w-full flex items-center justify-center gap-2 min-h-[48px] py-3 px-4 rounded-xl font-bold text-base transition-colors shadow-lg active:scale-[0.98] ${isSubmitting || !agreedToTerms || costInfo.cost <= 0 || (parseInt(orderData.copies, 10) || 0) < 1 || (shop && !isShopAvailable(shop))
                 ? 'bg-gray-200 text-gray-400 cursor-not-allowed shadow-none'
                 : 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-blue-200 hover:from-blue-700 hover:to-indigo-700'
               }`}
@@ -3087,7 +3043,7 @@ const OrderPage = () => {
             {isSubmitting ? (
               <>
                 <Loader className="w-4 h-4 animate-spin shrink-0" />
-                <span>{orderData.paymentMethod === 'ONLINE' ? 'Opening PhonePe…' : 'Submitting…'}</span>
+                <span>Opening PhonePe…</span>
               </>
             ) : (orderData.file?.type === 'application/pdf' && pdfPageCount === 0) ? (
               <>
@@ -3095,7 +3051,7 @@ const OrderPage = () => {
                 <span>Getting page count…</span>
               </>
             ) : (
-              <span>Submit & Print Now</span>
+              <span>Pay &amp; Print Now</span>
             )}
           </button>
 
@@ -3181,7 +3137,22 @@ const OrderPage = () => {
         colorMode={orderData.colorMode}
         pagesPerSheet={orderData.pagesPerSheet}
         selectedPages={orderData.selectedPages}
-        onPageSelect={(pages) => setOrderData(prev => ({ ...prev, selectedPages: pages }))}
+        onPageSelect={(pagesOrPage) => {
+          setOrderData(prev => {
+            if (Array.isArray(pagesOrPage)) {
+              return { ...prev, selectedPages: pagesOrPage }
+            }
+            const pageNum = Number(pagesOrPage)
+            if (!Number.isFinite(pageNum)) return prev
+            const exists = prev.selectedPages.includes(pageNum)
+            return {
+              ...prev,
+              selectedPages: exists
+                ? prev.selectedPages.filter(p => p !== pageNum)
+                : [...prev.selectedPages, pageNum].sort((a, b) => a - b)
+            }
+          })
+        }}
       />
 
       {/* Direct PDF Editor Popup (from page selector) */}

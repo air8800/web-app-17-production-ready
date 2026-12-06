@@ -1,10 +1,9 @@
 ﻿import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
-import { getJobStatus, updatePaymentStatus, getShopInfo } from '../utils/supabase'
+import { getJobStatus, getShopInfo } from '../utils/supabase'
 import { usePageTitle } from '../hooks/usePageTitle'
 import {
   startPhonePeCheckoutForJob,
-  isOnlinePaymentMethod,
 } from '../services/paymentService'
 import { AlertCircle, Loader2, ShieldCheck, CreditCard } from 'lucide-react'
 import { createRecentOrderPayload } from '../utils/orderDisplay'
@@ -107,19 +106,6 @@ const PaymentPage = () => {
     }
   }
 
-  const handlePayAtShop = async () => {
-    setProcessing(true)
-    try {
-      const result = await updatePaymentStatus(jobId, 'paid')
-      saveToLocalHistory(result.data || job || jobId)
-      navigate(`/status/${jobId}`, { replace: true })
-    } catch (err) {
-      console.error('Error confirming order:', err)
-      setError('Failed to confirm order. Please try again.')
-      setProcessing(false)
-    }
-  }
-
   if (orderIdParam || loading || redirectingToPhonePe) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -203,16 +189,8 @@ const PaymentPage = () => {
 
               <div className="flex items-center justify-center gap-1.5 text-xs text-slate-400">
                 <ShieldCheck className="w-3 h-3" />
-                <span>Secured checkout</span>
+                <span>Secured online checkout via PhonePe / UPI</span>
               </div>
-
-              <button
-                onClick={handlePayAtShop}
-                disabled={processing}
-                className="w-full bg-slate-100 text-slate-700 border border-slate-200 font-semibold text-sm py-3.5 rounded-xl disabled:opacity-70"
-              >
-                Pay at Shop (Cash / UPI on Pickup)
-              </button>
             </div>
           </div>
         </div>

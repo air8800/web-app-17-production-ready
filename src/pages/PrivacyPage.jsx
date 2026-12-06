@@ -30,7 +30,7 @@ const PrivacyPage = () => {
                 {/* Title */}
                 <div className="mb-10">
                     <h1 className="text-3xl sm:text-4xl font-bold text-gray-900 mb-2">Privacy Policy</h1>
-                    <p className="text-gray-400 text-sm">Last updated: April 30, 2026</p>
+                    <p className="text-gray-400 text-sm">Last updated: December 7, 2026</p>
                 </div>
 
                 {/* Main Content Card */}
@@ -71,6 +71,10 @@ const PrivacyPage = () => {
                                     <li className="flex gap-2">
                                         <span className="text-blue-400 shrink-0">•</span>
                                         <span><strong className="text-gray-700">Print settings</strong> — paper size, color mode, copies, and other preferences</span>
+                                    </li>
+                                    <li className="flex gap-2">
+                                        <span className="text-blue-400 shrink-0">•</span>
+                                        <span><strong className="text-gray-700">Email &amp; delivery address (optional / stationery)</strong> — optional email for print ready alerts &amp; receipts, and delivery address, city, and pincode when ordering stationery</span>
                                     </li>
                                 </ul>
                             </div>
@@ -162,10 +166,14 @@ const PrivacyPage = () => {
                             </li>
                             <li className="flex gap-2.5">
                                 <span className="text-blue-400 font-bold mt-0.5 shrink-0">b.</span>
-                                <span><strong className="text-gray-700">Payment services</strong> — when online payments are enabled, the payment is processed by our payment gateway provider directly; we do not store your card or banking details. Until then, payment is collected by the print shop at pickup.</span>
+                                <span><strong className="text-gray-700">Payment services</strong> — online payments are processed securely by our authorized payment gateway partner (PhonePe); we never store your UPI PIN, card, or banking details.</span>
                             </li>
                             <li className="flex gap-2.5">
                                 <span className="text-blue-400 font-bold mt-0.5 shrink-0">c.</span>
+                                <span><strong className="text-gray-700">Courier &amp; fulfillment partners</strong> — receive only your recipient name, mobile number, and delivery address/pincode when you place a stationery store order so parcels can be delivered and tracked</span>
+                            </li>
+                            <li className="flex gap-2.5">
+                                <span className="text-blue-400 font-bold mt-0.5 shrink-0">d.</span>
                                 <span><strong className="text-gray-700">Cloud infrastructure</strong> — third-party cloud services for temporary file storage and order data, secured with encryption</span>
                             </li>
                         </ul>
@@ -298,7 +306,8 @@ const PrivacyPage = () => {
                         <div className="bg-gray-50 rounded-xl p-4">
                             <div className="space-y-2 text-sm text-gray-600">
                                 <p><strong className="text-gray-700">Cloud hosting & database</strong> — for website hosting and temporary file storage</p>
-                                <p><strong className="text-gray-700">Payment gateway</strong> — for online payment collection once enabled (we do not store your card or banking details)</p>
+                                <p><strong className="text-gray-700">Payment gateway</strong> — for secure online payment processing via PhonePe (we never store your UPI PIN, card, or banking details)</p>
+                                <p><strong className="text-gray-700">Courier partners</strong> — for shipping and tracking physical stationery store orders</p>
                             </div>
                         </div>
                         <p className="text-gray-500 text-sm mt-3 italic">

@@ -27,14 +27,28 @@ import CitySelectDropdown from '../components/CitySelectDropdown'
 
 const CITY_STORAGE_KEY = 'printflow_selected_city'
 
+const parseHoursMins = (str) => {
+  const m = String(str || '').trim().match(/^(\d{1,2}):(\d{2})(?:\s*(am|pm))?$/i)
+  if (!m) return null
+  let h = parseInt(m[1], 10)
+  const min = parseInt(m[2], 10)
+  const period = m[3]?.toLowerCase()
+  if (period === 'pm' && h < 12) h += 12
+  if (period === 'am' && h === 12) h = 0
+  if (h < 0 || h > 23 || min < 0 || min > 59) return null
+  return h * 60 + min
+}
+
 // Helper: Check if a shop is currently open (desktop session overrides scheduled hours)
 const isShopOpen = (shop) => {
   if (shop?.desktop_live === false) return false
   if (shop?.desktop_live === true) return true
   if (!shop?.operating_hours) return null // unknown
   const now = new Date()
+  const utcMs = now.getTime() + now.getTimezoneOffset() * 60000
+  const ist = new Date(utcMs + 330 * 60000)
   const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
-  const today = days[now.getDay()]
+  const today = days[ist.getDay()]
   const todayHours = shop.operating_hours[today]
   if (!todayHours) return null
   if (todayHours === 'Closed' || (typeof todayHours === 'object' && todayHours.closed)) return false
@@ -45,12 +59,13 @@ const isShopOpen = (shop) => {
     openTime = todayHours.open
     closeTime = todayHours.close
   }
-  if (!openTime || !closeTime) return null
-  const [oh, om] = openTime.split(':').map(Number)
-  const [ch, cm] = closeTime.split(':').map(Number)
-  const nowMins = now.getHours() * 60 + now.getMinutes()
-  const openMins = oh * 60 + (om || 0)
-  const closeMins = ch * 60 + (cm || 0)
+  const openMins = parseHoursMins(openTime)
+  const closeMins = parseHoursMins(closeTime)
+  if (openMins === null || closeMins === null) return null
+  const nowMins = ist.getHours() * 60 + ist.getMinutes()
+  if (closeMins <= openMins) {
+    return nowMins >= openMins || nowMins < closeMins
+  }
   return nowMins >= openMins && nowMins < closeMins
 }
 
@@ -122,10 +137,6 @@ const ShopCard = ({ shop, index, glow, userLocation, isNearest, needsLocation, d
               fadeFromClass="from-white"
               onExpandedChange={setAddressExpanded}
             />
-          </div>
-          <div className="flex items-center gap-1.5 text-blue-600 bg-blue-50 w-fit px-2 py-0.5 rounded-md">
-            <Phone className="w-3.5 h-3.5" />
-            <span className="text-sm font-semibold">{shop.phone}</span>
           </div>
         </div>
       </div>
@@ -393,8 +404,9 @@ const HomePage = () => {
       if (isCitySupported && selectedCity && selectedCity !== ALL_CITIES_LABEL && !shopMatchesCity(shop, selectedCity)) {
         return false
       }
-      if (searchTerm && !shop.name.toLowerCase().includes(searchTerm.toLowerCase()) &&
-        !shop.address.toLowerCase().includes(searchTerm.toLowerCase())) {
+      const term = searchTerm.toLowerCase()
+      if (term && !(shop.name || '').toLowerCase().includes(term) &&
+        !(shop.address || '').toLowerCase().includes(term)) {
         return false
       }
       return true

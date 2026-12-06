@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { uploadFileChunked, updatePrintJob, updatePaymentStatus } from '../utils/supabase'
+import { uploadFileChunked, updatePrintJob } from '../utils/supabase'
 
 /**
  * Global Upload Store
@@ -152,9 +152,12 @@ const useUploadStore = create((set, get) => ({
           // If a DB job was created before upload finished, update it now
           if (pendingJobId) {
             try {
-              await updatePrintJob(pendingJobId, { file_url: publicUrl, job_status: 'pending' })
-              await updatePaymentStatus(pendingJobId, 'paid')
-              console.log('✅ [UploadStore] DB job updated with file_url:', pendingJobId)
+              const { error } = await updatePrintJob(pendingJobId, { file_url: publicUrl, job_status: 'pending' })
+              if (error) {
+                console.error('❌ [UploadStore] DB job update failed:', error)
+              } else {
+                console.log('✅ [UploadStore] DB job updated with file_url:', pendingJobId)
+              }
             } catch (e) {
               console.error('❌ [UploadStore] Failed to update DB job:', e)
             }

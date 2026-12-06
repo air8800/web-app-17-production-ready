@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>PRINTGET — Curated Campus Stationery &amp; Paper Studio</title>
-  <meta name="description" content="Shop handpicked campus diaries, sticky notes, book tabs, and aesthetic stationery. Verified student reviews, direct doorstep delivery.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PRINTGET — Curated Stationery Studio</title>
+  <meta name="description" content="Shop studio-curated diaries, lock journals, daily planners, translucent highlighter strips, highlighters, sticker kits, and pastel sticky notes.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
@@ -19,7 +19,7 @@
 
   <div class="screen-shell">
 
-    <!-- Minimalist Header -->
+    <!-- Minimalist Sticky Glass Header -->
     <header class="studio-nav">
       <div class="nav-brand-group">
         <button class="embed-back-btn" id="embedBackBtn" aria-label="Back to order status">
@@ -28,9 +28,13 @@
           </svg>
           <span>Back</span>
         </button>
-        <div class="nav-brand">
-          <span class="brand-wordmark">PRINTGET</span>
-          <span class="brand-pill-tag">STUDIO</span>
+
+        <div class="nav-brand" onclick="switchCategory('diaries'); window.scrollTo({top:0, behavior:'smooth'});" style="cursor:pointer;">
+          <span class="brand-emblem" aria-hidden="true">
+            <img src="/favicon.svg" alt="" class="brand-favicon-img" draggable="false">
+          </span>
+          <span class="brand-wordmark">Print<span class="brand-wordmark-accent">Get</span></span>
+          <span class="brand-pill-tag">STATIONERY</span>
         </div>
       </div>
 
@@ -47,49 +51,97 @@
       </div>
     </header>
 
-    <!-- Primary Category Selector Bar (Top-level Navigation) -->
+    <!-- Tactile Category Segmented Switcher -->
     <nav class="primary-category-nav" aria-label="Store Categories">
       <div class="primary-category-grid">
-        <button class="primary-cat-btn active" data-category="diaries" id="catBtnDiaries" onclick="switchCategory('diaries')">
+        <button class="primary-cat-btn active" data-category="combos" id="catBtnCombos" onclick="switchCategory('combos')">
+          <span class="cat-btn-icon">🎁</span>
+          <div class="cat-btn-text">
+            <span class="cat-title">Make Your Combo</span>
+            <span class="cat-badge">2+ Pack • 5–15% OFF</span>
+          </div>
+        </button>
+        <button class="primary-cat-btn" data-category="diaries" id="catBtnDiaries" onclick="switchCategory('diaries')">
           <span class="cat-btn-icon">📔</span>
           <div class="cat-btn-text">
             <span class="cat-title">Diaries &amp; Planners</span>
-            <span class="cat-badge">7 Items</span>
+            <span class="cat-badge">7 Curated Items</span>
           </div>
         </button>
         <button class="primary-cat-btn" data-category="sticky-notes" id="catBtnSticky" onclick="switchCategory('sticky-notes')">
           <span class="cat-btn-icon">📌</span>
           <div class="cat-btn-text">
             <span class="cat-title">Sticky Notes &amp; Tabs</span>
-            <span class="cat-badge">7 Items</span>
+            <span class="cat-badge">7 Curated Items</span>
+          </div>
+        </button>
+        <button class="primary-cat-btn" data-category="highlighters-stickers" id="catBtnHighlightsStickers" onclick="switchCategory('highlighters-stickers')">
+          <span class="cat-btn-icon">🖍️</span>
+          <div class="cat-btn-text">
+            <span class="cat-title">Highlighters &amp; Stickers</span>
+            <span class="cat-badge">9 Curated Items</span>
           </div>
         </button>
       </div>
     </nav>
 
-    <!-- Editorial Intro & Catalogue Banner (Updates dynamically per category) -->
+    <!-- Seamless Inline Horizontal Shelves (Shown ONLY when embedded & collapsed inside StatusPage) -->
+    <section class="inline-shelves-shell" id="inlineShelvesShell" aria-label="PrintGet Stationery Horizontal Shelves">
+      <!-- Rendered dynamically by app.js -->
+    </section>
+
+    <!-- Editorial Intro & Trust Guarantee Strip -->
     <section class="creative-intro-section" id="heroIntroSection">
       <div class="creative-intro-inner">
         <div class="curation-kicker-row">
-          <span class="creative-edition-tag" id="heroEditionTag">CAMPUS PAPER ARCHIVE • 2026</span>
-          <span class="verified-source-pill">⚡ Direct Doorstep Delivery</span>
+          <span class="creative-edition-tag" id="heroEditionTag">PRINTGET PAPER STUDIO • 2026</span>
+          <span class="verified-source-pill">★ 4.5 Rated • Handpicked Stationery</span>
         </div>
         <h1 class="creative-hero-title" id="heroTitle">Handpicked Diaries.<br><em>Curated for your daily flow.</em></h1>
         <p class="catalogue-subtitle" id="heroSubtitle">Zero fluff stationery. Real problem-solvers, secret locks, desk productivity pads, and heirloom journals.</p>
       </div>
     </section>
 
-    <!-- Sub-Filter Bar (Scrollable chips dynamically generated per category) -->
-    <nav class="category-tabs-bar" aria-label="Sub-Filters">
-      <div class="category-scroll-container" id="filterChipsContainer">
-        <!-- Rendered dynamically by app.js -->
+    <!-- Sticky Toolbar: Search + Sub-Filters + Sort -->
+    <div class="sticky-filter-dock">
+      <div class="toolbar-search-row">
+        <div class="search-input-wrap">
+          <svg class="search-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input type="search" id="catalogSearchInput" class="catalog-search-input" placeholder="Search lock diary, highlighters, stickers..." aria-label="Search stationery">
+          <button type="button" id="catalogSearchClear" class="search-clear-btn" aria-label="Clear search" style="display:none;">✕</button>
+        </div>
+        <select id="sortSelect" class="sort-select" aria-label="Sort products">
+          <option value="featured">Featured</option>
+          <option value="price-asc">Price: Low</option>
+          <option value="price-desc">Price: High</option>
+          <option value="rating">Top Rated</option>
+        </select>
       </div>
-    </nav>
+
+      <nav class="category-tabs-bar" aria-label="Sub-Filters">
+        <div class="category-scroll-container" id="filterChipsContainer">
+          <!-- Rendered dynamically by app.js -->
+        </div>
+      </nav>
+    </div>
 
     <!-- Main Product Showcase Feed -->
     <main class="showcase-feed" id="showcaseFeed">
       <!-- Products rendered dynamically by app.js -->
     </main>
+
+    <!-- Store Footer Guarantee -->
+    <footer class="studio-footer">
+      <div class="footer-brand">PRINTGET PAPER STUDIO</div>
+      <p class="footer-copy">Packaged in crush-proof boxes &bull; Tracked courier dispatch across India &bull; Dedicated student support</p>
+      <p class="footer-copy" style="margin-top:6px;">
+        <a href="/terms" target="_top" style="color:inherit;text-decoration:underline;">Terms</a> &bull;
+        <a href="/refund-policy" target="_top" style="color:inherit;text-decoration:underline;">7-Day Replacement &amp; Refunds</a> &bull;
+        <a href="/privacy" target="_top" style="color:inherit;text-decoration:underline;">Privacy</a>
+      </p>
+    </footer>
 
     <!-- Floating Persistent Bag Pill (Appears when bag > 0) -->
     <div class="floating-bag-pill" id="floatingBagPill" onclick="openBagDrawer()">
@@ -99,14 +151,14 @@
       </div>
       <div class="pill-right">
         <span class="pill-total" id="pillTotalText">₹299</span>
-        <span class="pill-cta">View Bag &amp; Checkout →</span>
+        <span class="pill-cta">View Bag &rarr;</span>
       </div>
     </div>
 
   </div> <!-- End screen-shell -->
 
   <!-- ========================================================
-       MODALS & SLIDE-UP DRAWERS (NATIVE BOTTOM SHEETS)
+       MODALS & SLIDE-UP DRAWERS (NATIVE BOTTOM SHEETS / MODAL)
        ======================================================== -->
 
   <!-- 0. DEDICATED PRODUCT DETAILS PAGE (PDP) DRAWER -->
@@ -114,7 +166,7 @@
     <div class="bottom-sheet pdp-sheet-fullscreen" id="pdpSheet">
       <div class="pdp-sticky-header">
         <button class="pdp-back-btn" onclick="closePdpDrawer()" aria-label="Back to catalogue">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
             <path d="M19 12H5M12 5l-7 7 7 7"/>
           </svg>
           <span>Catalogue</span>
@@ -124,188 +176,249 @@
       </div>
 
       <div class="pdp-scroll-body" id="pdpScrollBody">
-        <!-- Gallery Container -->
-        <div class="pdp-gallery-box">
-          <div class="pdp-main-image-wrap" id="pdpMainImageWrap">
-            <img src="" alt="" class="pdp-hero-img" id="pdpMainImg" loading="eager">
-            <span class="pdp-hero-badge" id="pdpHeroBadge">🔒 PASS LOCK</span>
-          </div>
-
-          <!-- Thumbnails Strip -->
-          <div class="pdp-thumb-strip" id="pdpThumbStrip">
-            <!-- Rendered dynamically -->
-          </div>
-        </div>
-
-        <!-- Product Details Content -->
-        <div class="pdp-content-padding">
-          <div class="pdp-kicker-row">
-            <span class="pdp-cat-pill" id="pdpCatPill">📔 DIARIES &amp; PLANNERS</span>
-            <span class="pdp-stock-pill">⚡ IN STOCK &bull; DISPATCH IN 24H</span>
-          </div>
-
-          <h1 class="pdp-title" id="pdpTitle">Capybara Secret Lock Diary &amp; Pen Set</h1>
-
-          <!-- Rating & Social Proof -->
-          <div class="pdp-rating-row" onclick="pdpScrollToReviews()">
-            <div class="stars-gold" id="pdpRatingStars">★★★★★</div>
-            <span class="pdp-rating-num" id="pdpRatingNum">4.9</span>
-            <span class="pdp-reviews-count" id="pdpReviewsCount">(184 Campus Reviews)</span>
-            <span class="pdp-verified-check">✓ Verified</span>
-          </div>
-
-          <!-- Pricing & Savings Box -->
-          <div class="pdp-price-card">
-            <div class="pdp-price-top">
-              <span class="pdp-selling-price" id="pdpSellingPrice">₹378</span>
-              <span class="pdp-mrp" id="pdpMrp">₹699</span>
-              <span class="pdp-discount-tag" id="pdpDiscountTag">46% OFF</span>
+        <div class="pdp-layout-split">
+          <!-- Gallery Column -->
+          <div class="pdp-gallery-box">
+            <div class="pdp-main-image-wrap" id="pdpMainImageWrap">
+              <img src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=" alt="Product showcase preview" class="pdp-hero-img" id="pdpMainImg" loading="eager">
+              <span class="pdp-hero-badge" id="pdpHeroBadge">🔒 PASS LOCK</span>
+              <span class="pdp-gallery-counter" id="pdpGalleryCounter">1 / 6</span>
+              <button type="button" class="pdp-gal-arrow pdp-gal-prev" onclick="stepPdpImage(-1)" aria-label="Previous image">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M15 18l-6-6 6-6"/></svg>
+              </button>
+              <button type="button" class="pdp-gal-arrow pdp-gal-next" onclick="stepPdpImage(1)" aria-label="Next image">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M9 18l6-6-6-6"/></svg>
+              </button>
             </div>
-            <div class="pdp-savings-note" id="pdpSavingsNote">
-              You Save ₹321 &bull; Meesho Wholesale ₹228 + ₹150 Transparent Margin
-            </div>
-            <div class="pdp-delivery-badge">
-              <span>🚚 Free Express Doorstep Delivery on orders above ₹399</span>
+
+            <!-- Thumbnails Strip -->
+            <div class="pdp-thumb-strip" id="pdpThumbStrip">
+              <!-- Rendered dynamically -->
             </div>
           </div>
 
-          <!-- Direct Actions -->
-          <div class="pdp-action-cluster">
-            <div class="pdp-qty-stepper">
-              <button type="button" class="qty-btn" onclick="changePdpQty(-1)">−</button>
-              <span class="qty-val" id="pdpQtyVal">1</span>
-              <button type="button" class="qty-btn" onclick="changePdpQty(1)">+</button>
+          <!-- Product Details Content Column -->
+          <div class="pdp-content-padding">
+            <div class="pdp-kicker-row">
+              <span class="pdp-cat-pill" id="pdpCatPill">📔 DIARIES &amp; PLANNERS</span>
+              <span class="pdp-stock-pill">● In Stock</span>
             </div>
-            <button class="btn-dark-cta pdp-add-bag-btn" onclick="pdpAddToCart()">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
-              <span>Add to Bag</span>
+
+            <h1 class="pdp-title" id="pdpTitle">Capybara Secret Lock Diary &amp; Pen Set</h1>
+
+            <!-- Honest Rating & Scroll-to-Reviews Hook -->
+            <div class="pdp-rating-row" onclick="pdpScrollToReviews()">
+              <div class="stars-gold" id="pdpRatingStars">★★★★★</div>
+              <span class="pdp-rating-num" id="pdpRatingNum">4.7</span>
+              <span class="pdp-reviews-count" id="pdpReviewsCount">(184 Reviews)</span>
+              <span class="pdp-verified-check">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+                Verified Buyers
+              </span>
+            </div>
+
+            <!-- Pricing & Value Lockup -->
+            <div class="pdp-price-card">
+              <div class="pdp-price-top">
+                <span class="pdp-selling-price" id="pdpSellingPrice">₹499</span>
+                <span class="pdp-mrp" id="pdpMrp">₹699</span>
+                <span class="pdp-discount-tag" id="pdpDiscountTag">46% OFF</span>
+              </div>
+              <div class="pdp-savings-note" id="pdpSavingsNote">
+                Inclusive of all taxes • Save ₹321 on today's edition
+              </div>
+            </div>
+
+            <!-- Primary Conversion CTAs (Clean Vector Icons, Zero Loud Emojis) -->
+            <div class="pdp-action-cluster">
+              <div class="pdp-qty-stepper">
+                <button type="button" class="qty-btn" onclick="changePdpQty(-1)" aria-label="Decrease quantity">−</button>
+                <span class="qty-val" id="pdpQtyVal">1</span>
+                <button type="button" class="qty-btn" onclick="changePdpQty(1)" aria-label="Increase quantity">+</button>
+              </div>
+              <button class="btn-dark-cta pdp-add-bag-btn" onclick="pdpAddToCart()">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+                <span>Add to Bag</span>
+              </button>
+            </div>
+
+            <button class="btn-primary-buy w-100 pdp-buy-now-btn" onclick="pdpBuyNowDirect()">
+              <span>Buy Now</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
             </button>
-          </div>
 
-          <button class="btn-primary-buy w-100 pdp-buy-now-btn" onclick="pdpBuyNowDirect()">
-            <span>⚡ BUY NOW &bull; 1-TAP DOORSTEP CHECKOUT</span>
-          </button>
+            <!-- Custom Combo Nudge Card (Links directly to 2+ Item 5–15% OFF Combo Builder) -->
+            <div class="pdp-combo-nudge" id="pdpComboNudge"></div>
 
-          <!-- Delivery Checker -->
-          <div class="pdp-pincode-box">
-            <div class="pincode-header">
-              <span class="pincode-icon">📍</span>
-              <span>Check Doorstep Delivery to Your Campus / Hostel</span>
-            </div>
-            <div class="pincode-input-row">
-              <input type="text" id="pdpPincodeInput" placeholder="Enter 6-digit Pincode" maxlength="6" pattern="[0-9]{6}">
-              <button type="button" class="pincode-check-btn" onclick="checkPdpPincode()">Check</button>
-            </div>
-            <div class="pincode-result" id="pdpPincodeResult"></div>
-          </div>
+            <!-- Quick-Scan Spec Matrix (High-Conversion Visual Scannability) -->
+            <div class="pdp-quick-matrix" id="pdpQuickMatrix"></div>
 
-          <!-- Trust Badges Bar -->
-          <div class="pdp-trust-grid">
-            <div class="pdp-trust-card">
-              <span class="trust-icon">🛡️</span>
-              <span class="trust-title">Non-Bleed Paper</span>
-              <span class="trust-desc">80-100 GSM Archival</span>
+            <!-- Pincode Availability Checker -->
+            <div class="pdp-pincode-box">
+              <div class="pincode-header">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+                <span>Check Pincode Availability</span>
+              </div>
+              <div class="pincode-input-row">
+                <input type="text" id="pdpPincodeInput" placeholder="Enter 6-digit Pincode" maxlength="6" pattern="[0-9]{6}" inputmode="numeric">
+                <button type="button" class="pincode-check-btn" onclick="checkPdpPincode()">Check</button>
+              </div>
+              <div class="pincode-result" id="pdpPincodeResult"></div>
             </div>
-            <div class="pdp-trust-card">
-              <span class="trust-icon">📦</span>
-              <span class="trust-title">Crush-Proof Box</span>
-              <span class="trust-desc">100% Transit Safe</span>
-            </div>
-            <div class="pdp-trust-card">
-              <span class="trust-icon">🔄</span>
-              <span class="trust-title">7-Day Replacement</span>
-              <span class="trust-desc">Hassle-free guarantee</span>
-            </div>
-            <div class="pdp-trust-card">
-              <span class="trust-icon">⚡</span>
-              <span class="trust-title">Direct Courier</span>
-              <span class="trust-desc">Tracked dispatch</span>
-            </div>
-          </div>
 
-          <!-- Highlights & Bullets -->
-          <div class="pdp-section-block">
-            <h3 class="pdp-section-heading">Why Students Choose This</h3>
-            <ul class="pdp-feature-bullets" id="pdpBulletsList">
-              <!-- Rendered dynamically -->
-            </ul>
-          </div>
-
-          <!-- Detailed Specifications Table -->
-          <div class="pdp-section-block">
-            <h3 class="pdp-section-heading">Detailed Specifications</h3>
-            <div class="pdp-specs-table" id="pdpSpecsTable">
-              <!-- Rendered dynamically -->
+            <!-- Clean Vector Trust Row -->
+            <div class="pdp-trust-grid">
+              <div class="pdp-trust-card">
+                <span class="trust-icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                </span>
+                <span class="trust-title">Quality Paper &amp; Ink</span>
+                <span class="trust-desc">Tested for clean writing</span>
+              </div>
+              <div class="pdp-trust-card">
+                <span class="trust-icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+                </span>
+                <span class="trust-title">Safe Packaging</span>
+                <span class="trust-desc">Protected in transit</span>
+              </div>
+              <div class="pdp-trust-card">
+                <span class="trust-icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                </span>
+                <span class="trust-title">7-Day Replacement</span>
+                <span class="trust-desc">Easy damaged-item swap</span>
+              </div>
+              <div class="pdp-trust-card">
+                <span class="trust-icon">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                </span>
+                <span class="trust-title">UPI &amp; COD Ready</span>
+                <span class="trust-desc">Secure Indian checkout</span>
+              </div>
             </div>
-          </div>
 
-          <!-- Verified Campus Reviews Preview -->
-          <div class="pdp-section-block" id="pdpReviewsSection">
-            <div class="pdp-reviews-head">
-              <h3 class="pdp-section-heading">Verified Campus Reviews</h3>
-              <span class="pdp-campus-tag">Verified College Purchases</span>
+            <!-- Highlights & Bullets -->
+            <div class="pdp-section-block">
+              <h3 class="pdp-section-heading">Product Highlights</h3>
+              <ul class="pdp-feature-bullets" id="pdpBulletsList">
+                <!-- Rendered dynamically -->
+              </ul>
             </div>
-            <div class="pdp-reviews-list" id="pdpReviewsList">
-              <!-- Rendered dynamically -->
+
+            <!-- Detailed Specifications Table -->
+            <div class="pdp-section-block">
+              <h3 class="pdp-section-heading">Specifications</h3>
+              <div class="pdp-specs-table" id="pdpSpecsTable">
+                <!-- Rendered dynamically -->
+              </div>
+            </div>
+
+            <!-- Customer Reviews & Real Buyer Photos (Strictly Kept Here Only) -->
+            <div class="pdp-section-block" id="pdpReviewsSection">
+              <div class="pdp-reviews-head">
+                <h3 class="pdp-section-heading">Customer Reviews</h3>
+                <span class="pdp-reviews-badge-clean" id="pdpVerifiedHeaderLabel">Ratings &amp; Written Reviews</span>
+              </div>
+
+              <!-- Rating Distribution Histogram -->
+              <div class="pdp-rating-breakdown" id="pdpReviewHistogram"></div>
+
+              <!-- Customer Photos (Strictly Inside Reviews Only) -->
+              <div class="pdp-buyer-photos-wrap" id="pdpBuyerPhotosWrap" style="display:none;">
+                <div class="buyer-photos-label">Customer Photos (Tap to view full photo)</div>
+                <div class="pdp-buyer-photos-strip" id="pdpBuyerPhotosStrip"></div>
+              </div>
+
+              <!-- Post-Purchase Rate & Write Review Gate / Form (Unlocked 5-7 Days After Order) -->
+              <div class="pdp-write-review-card" id="pdpWriteReviewCard"></div>
+
+              <!-- Filter Chips for Written Reviews -->
+              <div class="pdp-rev-filters" id="pdpReviewFilters"></div>
+
+              <div class="pdp-reviews-list" id="pdpReviewsList">
+                <!-- Rendered dynamically -->
+              </div>
+
+              <button type="button" class="btn-load-more-reviews" id="pdpLoadMoreReviewsBtn" onclick="loadMorePdpReviews()" style="display:none;">
+                Show More Reviews
+              </button>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Sticky Mobile Bottom Bar -->
+      <!-- Sticky Mobile Bottom Bar (Bag SVG + Crisp Buy Now) -->
       <div class="pdp-sticky-bottom-bar">
         <div class="bar-price-col">
-          <span class="bar-price" id="pdpStickyBarPrice">₹378</span>
+          <span class="bar-price" id="pdpStickyBarPrice">₹499</span>
           <span class="bar-mrp" id="pdpStickyBarMrp">₹699</span>
         </div>
         <div class="bar-buttons-col">
-          <button class="btn-dark-cta bar-bag-btn" onclick="pdpAddToCart()">Add to Bag</button>
-          <button class="btn-primary-buy bar-buy-btn" onclick="pdpBuyNowDirect()">Buy Now</button>
+          <button class="btn-dark-cta bar-bag-btn" onclick="pdpAddToCart()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+            <span>Add to Bag</span>
+          </button>
+          <button class="btn-primary-buy bar-buy-btn" onclick="pdpBuyNowDirect()">
+            <span>Buy Now</span>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+          </button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- 1. Reviews Modal / Drawer -->
+  <!-- Customer Review Photo Lightbox (Completely Separate from Product Gallery) -->
+  <div class="buyer-lightbox-backdrop" id="buyerLightboxBackdrop" onclick="closeBuyerLightbox(event)">
+    <div class="buyer-lightbox-card" onclick="event.stopPropagation()">
+      <div class="buyer-lightbox-top">
+        <span class="buyer-lightbox-caption" id="buyerLightboxCaption">Customer Photo 1 of 4</span>
+        <button type="button" class="buyer-lightbox-close" onclick="closeBuyerLightbox()">✕</button>
+      </div>
+      <div class="buyer-lightbox-img-wrap">
+        <button type="button" class="lightbox-nav-btn prev" onclick="stepBuyerLightbox(-1)" aria-label="Previous customer photo">‹</button>
+        <img src="" alt="Verified customer review photo" id="buyerLightboxImg">
+        <button type="button" class="lightbox-nav-btn next" onclick="stepBuyerLightbox(1)" aria-label="Next customer photo">›</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1. Reviews Modal / Drawer (Legacy Direct Hook Compatibility) -->
   <div class="drawer-backdrop" id="reviewsBackdrop">
     <div class="bottom-sheet" id="reviewsSheet">
       <div class="sheet-handle"></div>
       <div class="sheet-header">
         <div>
-          <span class="sheet-meta" id="reviewsProductMeta">CAMPUS VERIFIED REVIEWS</span>
-          <h2 class="sheet-title" id="reviewsProductTitle">Student Reviews</h2>
+          <span class="sheet-meta" id="reviewsProductMeta">VERIFIED CUSTOMER REVIEWS</span>
+          <h2 class="sheet-title" id="reviewsProductTitle">Customer Reviews</h2>
         </div>
         <button class="sheet-close" onclick="closeReviewsModal()">✕</button>
       </div>
 
       <div class="sheet-content">
-        <!-- Rating Summary Box -->
         <div class="reviews-summary-card" id="reviewsSummaryCard">
           <div class="summary-score-col">
-            <span class="big-score" id="summaryScoreNum">4.9</span>
+            <span class="big-score" id="summaryScoreNum">4.5</span>
             <div class="stars-gold">★★★★★</div>
             <span class="summary-count" id="summaryCountLabel">184 Verified Ratings</span>
           </div>
           <div class="summary-perks-col">
             <div class="perk-row">
               <span class="perk-check">✓</span>
-              <span>100% Verified Campus Students</span>
+              <span>Verified Buyer Feedback</span>
             </div>
             <div class="perk-row">
               <span class="perk-check">✓</span>
-              <span>High Quality Non-Bleed Paper</span>
+              <span>Inspected Stationery Quality</span>
             </div>
             <div class="perk-row">
               <span class="perk-check">✓</span>
-              <span>Safe Insured Doorstep Delivery</span>
+              <span>Safe Insured Packaging</span>
             </div>
           </div>
         </div>
 
-        <!-- Individual Reviews List -->
-        <div class="reviews-list-container" id="reviewsListContainer">
-          <!-- Populated dynamically by app.js -->
-        </div>
+        <div class="reviews-list-container" id="reviewsListContainer"></div>
 
         <div class="reviews-bottom-action">
           <button class="btn-dark-cta w-100" id="reviewsBuyBtn" onclick="buyFromReviews()">
@@ -323,15 +436,15 @@
       <div class="sheet-header">
         <div>
           <span class="sheet-meta">DOORSTEP DISPATCH</span>
-          <h2 class="sheet-title">Your Bag</h2>
+          <h2 class="sheet-title">Your Studio Bag</h2>
         </div>
         <button class="sheet-close" onclick="closeBagDrawer()">✕</button>
       </div>
 
-      <!-- Free Express Shipping Progress -->
+      <!-- Combo Savings Progress Banner -->
       <div class="shipping-progress-banner">
         <div class="progress-text-row">
-          <span id="shippingProgressText">Free express shipping on orders above ₹399</span>
+          <span id="shippingProgressText">Add 2+ items for 5–15% Combo Savings</span>
           <strong id="shippingStatusValue">₹0</strong>
         </div>
         <div class="progress-track">
@@ -342,6 +455,9 @@
       <div class="bag-items-scroll" id="bagItemsList">
         <!-- Items rendered dynamically -->
       </div>
+
+      <!-- Quick Free-Shipping Upsell Strip -->
+      <div class="bag-upsell-box" id="bagUpsellBox" style="display:none;"></div>
 
       <div class="sheet-footer">
         <div class="subtotal-breakdown">
@@ -365,7 +481,7 @@
         </button>
 
         <p class="doorstep-guarantee-note">
-          Insured Direct Courier &bull; Tracked Doorstep Delivery &bull; 100% Encrypted UPI
+          Insured Direct Courier &bull; Tracked Doorstep Delivery &bull; 100% Encrypted UPI / COD
         </p>
       </div>
     </div>
@@ -391,13 +507,18 @@
           </div>
 
           <div class="form-row">
-            <label class="form-field-label" for="inpPhone">WhatsApp Number *</label>
-            <input type="tel" id="inpPhone" class="minimal-input" placeholder="10-digit mobile for courier tracking updates" pattern="[0-9]{10}" required autocomplete="tel">
+            <label class="form-field-label" for="inpPhone">WhatsApp / Mobile Number *</label>
+            <input type="tel" id="inpPhone" class="minimal-input" placeholder="10-digit mobile for courier delivery &amp; tracking" required autocomplete="tel" inputmode="numeric">
           </div>
 
           <div class="form-row">
-            <label class="form-field-label" for="inpHostel">Complete Address (Hostel / Flat / House / Room No.) *</label>
-            <input type="text" id="inpHostel" class="minimal-input" placeholder="e.g. Ganga Hostel Room 204, Sector 12" required autocomplete="street-address">
+            <label class="form-field-label" for="inpEmail">Email Address (Optional — for backup order receipt)</label>
+            <input type="email" id="inpEmail" class="minimal-input" placeholder="e.g. riya@college.edu" autocomplete="email">
+          </div>
+
+          <div class="form-row">
+            <label class="form-field-label" for="inpHostel">Delivery Address (House / Flat / Hostel / Room No.) *</label>
+            <input type="text" id="inpHostel" class="minimal-input" placeholder="e.g. Flat 302 or Ganga Hostel Room 204, Sector 12" required autocomplete="street-address">
           </div>
 
           <div class="form-grid-split">
@@ -407,7 +528,7 @@
             </div>
             <div class="form-row">
               <label class="form-field-label" for="inpPincode">Pincode *</label>
-              <input type="text" id="inpPincode" class="minimal-input" placeholder="e.g. 400076" pattern="[0-9]{6}" required autocomplete="postal-code">
+              <input type="text" id="inpPincode" class="minimal-input" placeholder="e.g. 400076" pattern="[0-9]{6}" required autocomplete="postal-code" inputmode="numeric">
             </div>
           </div>
 
@@ -417,26 +538,28 @@
               <label class="pay-option-card active">
                 <input type="radio" name="payMethod" value="UPI" checked>
                 <div class="pay-option-info">
-                  <strong>⚡ Instant UPI (GPay / PhonePe / Paytm)</strong>
-                  <small>Zero fees &bull; Instant order confirmation</small>
+                  <strong>UPI (GPay / PhonePe / Paytm)</strong>
+                  <small>Zero fees &bull; Instant confirmation</small>
                 </div>
               </label>
               <label class="pay-option-card">
                 <input type="radio" name="payMethod" value="COD">
                 <div class="pay-option-info">
-                  <strong>📦 Cash on Delivery (COD)</strong>
-                  <small>Pay cash directly to courier agent on delivery</small>
+                  <strong>Cash on Delivery (COD)</strong>
+                  <small>Pay on doorstep delivery</small>
                 </div>
               </label>
             </div>
           </div>
+
+          <div id="checkoutErrorMsg" style="display:none;color:#dc2626;background:#fef2f2;border:1px solid #fecaca;padding:8px 12px;border-radius:8px;font-size:0.78rem;margin-bottom:10px;"></div>
 
           <div class="checkout-submit-bar">
             <div class="checkout-amount-display">
               <span>Payable:</span>
               <strong id="checkoutPayableText">₹0</strong>
             </div>
-            <button type="submit" class="btn-dark-cta w-100">
+            <button type="submit" id="checkoutSubmitBtn" class="btn-dark-cta w-100">
               Confirm &amp; Place Order
             </button>
           </div>
@@ -479,7 +602,10 @@
           </div>
         </div>
 
-        <button class="btn-dark-cta w-100" onclick="closeSuccessDrawer()">
+        <a id="receiptTrackLink" href="/track" target="_top" class="btn-dark-cta w-100" style="text-decoration:none;display:flex;align-items:center;justify-content:center;margin-bottom:8px;">
+          Track My Stationery Order &rarr;
+        </a>
+        <button class="btn-dark-cta w-100" style="background:transparent;color:#161513;border:1px solid #d6d3cd;" onclick="closeSuccessDrawer()">
           Continue Browsing
         </button>
       </div>
@@ -489,6 +615,7 @@
   <!-- Toast Notification Hub -->
   <div class="toast-hub" id="toastHub"></div>
 
-  <script src="app.js"></script>
+  <script src="reviews_data.js" defer></script>
+  <script src="app.js" defer></script>
 </body>
 </html>

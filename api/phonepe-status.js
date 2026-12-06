@@ -1,8 +1,8 @@
-// ── OAuth Token Cache ───────────────────────────────────────────────────────
+import { createClient } from '@supabase/supabase-js';
+
 let cachedToken = null;
 let tokenExpiresAt = 0;
 
-// PhonePe Standard Checkout v2 OAuth — see comment in api/phonepe-initiate.js.
 async function getPhonePeToken({ clientId, clientSecret, clientVersion, authURL }) {
   const now = Date.now();
   if (cachedToken && now < tokenExpiresAt) return cachedToken;
@@ -18,6 +18,7 @@ async function getPhonePeToken({ clientId, clientSecret, clientVersion, authURL 
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body,
+    signal: AbortSignal.timeout(10_000),
   });
 
   const rawText = await res.text();
@@ -25,21 +26,8 @@ async function getPhonePeToken({ clientId, clientSecret, clientVersion, authURL 
   try { data = JSON.parse(rawText); } catch { /* non-JSON body */ }
 
   if (!res.ok || !data.access_token) {
-    console.error('❌ PhonePe OAuth token error:', {
-      authURL,
-      status: res.status,
-      body: data && Object.keys(data).length ? data : rawText?.slice(0, 500),
-    });
-    const err = new Error(
-      data.error_description ||
-      data.message ||
-      data.error ||
-      `PhonePe OAuth token request failed (HTTP ${res.status})`
-    );
-    err.status = res.status;
-    err.body = data;
-    err.authURL = authURL;
-    throw err;
+    console.error('❌ PhonePe OAuth token error:', { status: res.status });
+    throw new Error(data.error_description || data.message || `OAuth failed (${res.status})`);
   }
 
   cachedToken = data.access_token;
@@ -54,9 +42,9 @@ async function getPhonePeToken({ clientId, clientSecret, clientVersion, authURL 
 }
 
 /**
- * GET /api/phonepe-status?orderId=PG-xxx
- * Server-side verification of a PhonePe order status.
- * Always call this after PhonePe redirects the user back — never trust URL params alone.
+ * GET /api/phonepe-status?orderId=...&jobId=...  (or &ecomOrderId=...)
+ * Server-side verification of PhonePe payment status, amount, and order binding.
+ * Updates Supabase server-side so browsers cannot spoof payment_status = 'paid'.
  */
 export default async function handler(req, res) {
   if (req.method !== 'GET') {
@@ -64,31 +52,34 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { orderId } = req.query;
+    const rawOrderId = Array.isArray(req.query.orderId) ? req.query.orderId[0] : req.query.orderId;
+    const rawJobId = Array.isArray(req.query.jobId) ? req.query.jobId[0] : req.query.jobId;
+    const rawEcomOrderId = Array.isArray(req.query.ecomOrderId) ? req.query.ecomOrderId[0] : req.query.ecomOrderId;
 
-    if (!orderId) {
-      return res.status(400).json({ error: 'Missing orderId query param' });
+    const orderId = String(rawOrderId || '').trim();
+    const jobId = String(rawJobId || '').trim();
+    const ecomOrderId = String(rawEcomOrderId || '').trim();
+
+    if (!orderId || orderId.length > 80) {
+      return res.status(400).json({ error: 'Missing or invalid orderId query param' });
     }
 
-    const MERCHANT_ID    = process.env.PHONEPE_MERCHANT_ID;
-    const CLIENT_ID      = process.env.PHONEPE_CLIENT_ID;
-    const CLIENT_SECRET  = process.env.PHONEPE_CLIENT_SECRET;
+    const CLIENT_ID = process.env.PHONEPE_CLIENT_ID;
+    const CLIENT_SECRET = process.env.PHONEPE_CLIENT_SECRET;
     const CLIENT_VERSION = process.env.PHONEPE_CLIENT_VERSION || '1';
-    const IS_PROD        = process.env.PHONEPE_ENV === 'production';
+    const IS_PROD = process.env.PHONEPE_ENV === 'production';
 
-    if (!MERCHANT_ID || !CLIENT_ID || !CLIENT_SECRET) {
+    if (!CLIENT_ID || !CLIENT_SECRET) {
       return res.status(500).json({ error: 'PhonePe credentials not configured' });
     }
 
     const baseURL = IS_PROD
       ? 'https://api.phonepe.com/apis/pg'
       : 'https://api-preprod.phonepe.com/apis/pg-sandbox';
-
     const AUTH_URL = process.env.PHONEPE_AUTH_URL || (IS_PROD
       ? 'https://api.phonepe.com/apis/identity-manager/v1/oauth/token'
       : 'https://api-preprod.phonepe.com/apis/pg-sandbox/v1/oauth/token');
 
-    // ── Get OAuth token ─────────────────────────────────────────────────────
     const token = await getPhonePeToken({
       clientId: CLIENT_ID,
       clientSecret: CLIENT_SECRET,
@@ -96,7 +87,6 @@ export default async function handler(req, res) {
       authURL: AUTH_URL,
     });
 
-    // ── Fetch order status ──────────────────────────────────────────────────
     const statusRes = await fetch(
       `${baseURL}/checkout/v2/order/${encodeURIComponent(orderId)}/status`,
       {
@@ -105,29 +95,124 @@ export default async function handler(req, res) {
           'Content-Type': 'application/json',
           'Authorization': `O-Bearer ${token}`,
         },
+        signal: AbortSignal.timeout(10_000),
       }
     );
 
-    const data = await statusRes.json();
+    const rawBody = await statusRes.text();
+    let data = {};
+    try { data = JSON.parse(rawBody); } catch { /* non-JSON */ }
 
-    console.log('📊 PhonePe status check:', JSON.stringify(data));
+    if (!statusRes.ok) {
+      console.error('❌ PhonePe status HTTP error:', statusRes.status);
+      return res.status(502).json({
+        success: false,
+        state: 'PENDING',
+        error: 'Could not verify payment status with gateway',
+      });
+    }
 
-    const isSuccess = data?.state === 'COMPLETED';
-    const amountRupees = data?.amount ? data.amount / 100 : null;
+    const state = data?.state || 'PENDING';
+    const isGatewayCompleted = state === 'COMPLETED';
+    const paidPaise = Number(data?.amount);
+    const amountRupees = Number.isFinite(paidPaise) ? paidPaise / 100 : null;
+    const udf1 = String(data?.metaInfo?.udf1 || '');
+
+    let verifiedPaid = isGatewayCompleted;
+    let mismatchError = null;
+
+    if (isGatewayCompleted && process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+      const isEcom = Boolean(ecomOrderId) || orderId.startsWith('ECOM-') || udf1.startsWith('ecomId:');
+
+      if (isEcom) {
+        const targetId = ecomOrderId || (udf1.startsWith('ecomId:') ? udf1.slice(7) : '');
+        let query = supabase.from('ecom_orders').select('id, total_amount, payment_status, phonepe_merchant_txn_id');
+        query = targetId ? query.eq('id', targetId) : query.eq('phonepe_merchant_txn_id', orderId);
+        const { data: ecomRow, error: ecomErr } = await query.maybeSingle();
+
+        if (ecomErr || !ecomRow) {
+          verifiedPaid = false;
+          mismatchError = 'Matching stationery order not found';
+        } else {
+          const boundMatches =
+            ecomRow.phonepe_merchant_txn_id === orderId || udf1 === `ecomId:${ecomRow.id}`;
+          const expectedPaise = Math.round(Number(ecomRow.total_amount) * 100);
+          const amountMatches = Number.isFinite(paidPaise) && paidPaise >= expectedPaise - 1;
+
+          if (!boundMatches || !amountMatches) {
+            verifiedPaid = false;
+            mismatchError = 'Payment verification mismatch';
+            console.error('❌ E-Com payment verification mismatch:', {
+              targetId: ecomRow.id,
+              boundMatches,
+              paidPaise,
+              expectedPaise,
+            });
+          } else if (ecomRow.payment_status !== 'paid') {
+            await supabase
+              .from('ecom_orders')
+              .update({
+                payment_status: 'paid',
+                payment_method: 'UPI',
+                order_status: 'confirmed',
+                phonepe_txn_id: data?.orderId || null,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', ecomRow.id);
+          }
+        }
+      } else {
+        const targetJobId = jobId || (udf1.startsWith('jobId:') ? udf1.slice(6) : '');
+        let query = supabase.from('print_jobs').select('id, total_cost, payment_status, phonepe_merchant_txn_id');
+        query = targetJobId ? query.eq('id', targetJobId) : query.eq('phonepe_merchant_txn_id', orderId);
+        const { data: jobRow, error: jobErr } = await query.maybeSingle();
+
+        if (jobErr || !jobRow) {
+          verifiedPaid = false;
+          mismatchError = 'Matching print order not found';
+        } else {
+          const boundMatches =
+            jobRow.phonepe_merchant_txn_id === orderId || udf1 === `jobId:${jobRow.id}`;
+          const expectedPaise = Math.round(Number(jobRow.total_cost) * 100);
+          const amountMatches = Number.isFinite(paidPaise) && paidPaise >= expectedPaise - 1;
+
+          if (!boundMatches || !amountMatches) {
+            verifiedPaid = false;
+            mismatchError = 'Payment verification mismatch';
+            console.error('❌ Print payment verification mismatch:', {
+              targetJobId: jobRow.id,
+              boundMatches,
+              paidPaise,
+              expectedPaise,
+            });
+          } else if (jobRow.payment_status !== 'paid') {
+            await supabase
+              .from('print_jobs')
+              .update({
+                payment_status: 'paid',
+                payment_method: 'PhonePe',
+                phonepe_txn_id: data?.orderId || null,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', jobRow.id);
+          }
+        }
+      }
+    }
 
     return res.status(200).json({
-      success: isSuccess,
-      state: data?.state,               // COMPLETED | FAILED | PENDING
+      success: verifiedPaid,
+      state: verifiedPaid ? 'COMPLETED' : (isGatewayCompleted ? 'FAILED' : state),
       merchantOrderId: data?.merchantOrderId,
       phonePeOrderId: data?.orderId,
       amount: amountRupees,
       paymentMethod: data?.paymentDetails?.[0]?.paymentMode || null,
       errorCode: data?.errorCode || null,
-      message: data?.message || null,
+      message: mismatchError || data?.message || null,
     });
-
   } catch (error) {
-    console.error('❌ PhonePe status check error:', error);
-    return res.status(500).json({ error: 'Internal server error', details: error.message });
+    console.error('❌ PhonePe status check error:', error.message);
+    return res.status(500).json({ error: 'Internal server error' });
   }
 }

@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import * as tus from 'tus-js-client'
 import { enrichShopWithCoordinates } from './location'
+import { computePrintOrderCost } from './printPricing'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -11,7 +12,9 @@ if (!supabaseUrl || !supabaseKey) {
 
 const projectId = supabaseUrl.match(/https:\/\/([^.]+)/)?.[1]
 
-export const supabaseStorageUrl = `https://${projectId}.storage.supabase.co`
+export const supabaseStorageUrl = projectId
+  ? `https://${projectId}.storage.supabase.co`
+  : `${new URL(supabaseUrl).origin}/storage/v1`
 
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: {
@@ -225,71 +228,30 @@ export const calculateOrderCost = async (shopId, orderData) => {
       console.warn('⚠️ No pricing configs found for shop:', shopId)
       return {
         cost: 0,
+        shopCost: 0,
+        platformBuffer: 0,
         error: 'No pricing available for this shop',
         pricePerPage: 0,
         appliedTier: null,
-        savings: 0
+        savings: 0,
+        effectivePages: 0,
+        identificationSlipCost: 0
       }
     }
 
-    const matchingConfig = configs.find(config =>
-      config.paper_size === orderData.paperSize &&
-      config.color_mode === orderData.colorMode &&
-      config.print_type === orderData.printType
-    )
-
-    if (!matchingConfig) {
-      console.warn('⚠️ No matching config found for:', orderData)
-      return {
-        cost: 0,
-        error: `No pricing found for ${orderData.paperSize} ${orderData.colorMode} ${orderData.printType}`,
-        pricePerPage: 0,
-        appliedTier: null,
-        savings: 0
-      }
-    }
-
-    let pricePerPage = matchingConfig.base_price
-    let appliedTier = null
-
-    let bulkTiers = matchingConfig.bulk_tiers
-    if (typeof bulkTiers === 'string') {
-      try { bulkTiers = JSON.parse(bulkTiers) } catch (e) { bulkTiers = [] }
-    }
-
-    // Check for bulk pricing
-    if (Array.isArray(bulkTiers) && bulkTiers.length > 0) {
-      const tier = bulkTiers
-        .filter(t => orderData.copies >= t.min_copies)
-        .filter(t => !t.max_copies || orderData.copies <= t.max_copies)
-        .sort((a, b) => b.min_copies - a.min_copies)[0]
-
-      if (tier) {
-        pricePerPage = matchingConfig.base_price * (1 - tier.discount)
-        appliedTier = tier
-      }
-    }
-
-    const pages = orderData.pages || 0;
-    const totalCost = pricePerPage * orderData.copies * pages;
-    const savings = appliedTier ? (matchingConfig.base_price - pricePerPage) * orderData.copies * pages : 0;
-
-    return {
-      cost: totalCost,
-      pricePerPage: pricePerPage,
-      appliedTier: appliedTier,
-      savings: savings,
-      basePrice: matchingConfig.base_price,
-      error: null
-    };
+    return computePrintOrderCost(configs, orderData)
   } catch (error) {
     console.error('❌ Cost calculation error:', error)
     return {
       cost: 0,
+      shopCost: 0,
+      platformBuffer: 0,
       error: 'Error calculating cost',
       pricePerPage: 0,
       appliedTier: null,
-      savings: 0
+      savings: 0,
+      effectivePages: 0,
+      identificationSlipCost: 0
     }
   }
 }
@@ -487,7 +449,7 @@ export const submitPrintJob = async (jobData) => {
       customer_phone: jobData.customer_phone,
       total_cost: jobData.total_cost,
       payment_status: jobData.payment_status || 'pending',
-      payment_method: jobData.payment_method || 'Pay at Shop',
+      payment_method: jobData.payment_method || 'PhonePe',
       job_status: 'pending',
       // Recipe metadata for desktop app (cpdf)
       recipe: jobData.recipe || null,
@@ -543,7 +505,7 @@ export const submitPrintJobImmediate = async (jobData) => {
       customer_phone: jobData.customer_phone || null,
       total_cost: jobData.total_cost,
       payment_status: jobData.payment_status || 'pending',
-      payment_method: jobData.payment_method || 'Pay at Shop',
+      payment_method: jobData.payment_method || 'PhonePe',
       job_status: 'pending',    // Reverted from 'uploading' because of DB constraint. We will filter on the desktop app instead.
       recipe: jobData.recipe || null,
       total_pages: jobData.total_pages || null,
@@ -598,10 +560,16 @@ export const getJobsByIds = async (jobIds) => {
       return { data: [], error: null }
     }
 
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    const validIds = [...new Set(jobIds.filter((id) => typeof id === 'string' && uuidRe.test(id.trim())))]
+    if (validIds.length === 0) {
+      return { data: [], error: null }
+    }
+
     const { data, error } = await supabase
       .from('print_jobs')
       .select('*, shops:shop_id(name, address)')
-      .in('id', jobIds)
+      .in('id', validIds)
       .order('created_at', { ascending: false })
 
     if (error) {

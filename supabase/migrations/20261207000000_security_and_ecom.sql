@@ -109,3 +109,55 @@ CREATE TABLE IF NOT EXISTS phonepe_settlements (
 
 ALTER TABLE phonepe_settlements ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE phonepe_settlements FROM anon, authenticated;
+
+-- ── 5. Pre-Payment Print Checkouts (Never sent to shop until PhonePe confirms paid) ──
+CREATE TABLE IF NOT EXISTS print_checkouts (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  shop_id uuid NOT NULL REFERENCES shops(id) ON DELETE CASCADE,
+  filename text NOT NULL,
+  file_url text NOT NULL,
+  copies integer NOT NULL DEFAULT 1,
+  paper_size text NOT NULL,
+  color_mode text NOT NULL,
+  print_type text NOT NULL,
+  pages_per_sheet integer NOT NULL DEFAULT 1,
+  customer_name text,
+  customer_email text,
+  customer_phone text,
+  total_cost numeric(10, 2) NOT NULL DEFAULT 0,
+  shop_cost numeric(10, 2),
+  platform_fee numeric(10, 2),
+  selected_pages text,
+  total_pages integer,
+  order_identification text NOT NULL DEFAULT 'ON_PAGE',
+  recipe text,
+  has_edits boolean NOT NULL DEFAULT false,
+  payment_method text NOT NULL DEFAULT 'PhonePe',
+  payment_status text NOT NULL DEFAULT 'pending',
+  phonepe_merchant_txn_id text,
+  phonepe_txn_id text,
+  pg_payment_mode text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_print_checkouts_shop_id ON print_checkouts(shop_id);
+CREATE INDEX IF NOT EXISTS idx_print_checkouts_phonepe_merchant_txn_id ON print_checkouts(phonepe_merchant_txn_id);
+
+ALTER TABLE print_checkouts ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public insert unpaid print checkouts" ON print_checkouts;
+CREATE POLICY "Public insert unpaid print checkouts" ON print_checkouts
+  FOR INSERT TO anon, authenticated
+  WITH CHECK (payment_status = 'pending');
+
+DROP POLICY IF EXISTS "Public read print checkouts" ON print_checkouts;
+CREATE POLICY "Public read print checkouts" ON print_checkouts
+  FOR SELECT TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Public update unpaid print checkouts" ON print_checkouts;
+CREATE POLICY "Public update unpaid print checkouts" ON print_checkouts
+  FOR UPDATE TO anon, authenticated
+  USING (payment_status <> 'paid')
+  WITH CHECK (payment_status <> 'paid');

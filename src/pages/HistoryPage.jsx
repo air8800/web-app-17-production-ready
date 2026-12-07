@@ -69,10 +69,19 @@ const HistoryPage = () => {
 
   const getStatusBadge = (order) => {
     const normalizedStatus = String(order?.job_status || '').trim().toLowerCase()
+    const paymentStatus = String(order?.payment_status || '').trim().toLowerCase()
     const isInterruptedUpload = order?.file_url === '__uploading__'
 
     if (normalizedStatus.includes('cancel') || isInterruptedUpload || normalizedStatus === 'error') {
       return <span className="px-2.5 py-1 bg-red-100 text-red-700 text-xs font-bold rounded-md border border-red-200">Cancelled</span>
+    }
+
+    if (paymentStatus === 'failed') {
+      return <span className="px-2.5 py-1 bg-red-100 text-red-700 text-xs font-bold rounded-md border border-red-200">Not Placed — Pay Again</span>
+    }
+
+    if (normalizedStatus === 'awaiting_payment' || (paymentStatus && paymentStatus !== 'paid' && order?.payment_method !== 'Pay at Shop')) {
+      return <span className="px-2.5 py-1 bg-amber-100 text-amber-800 text-xs font-bold rounded-md border border-amber-200">Not Placed — Pay Now</span>
     }
 
     switch (normalizedStatus) {

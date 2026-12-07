@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import { sendStationeryOrderConfirmedEmail } from './ecom-order.js';
+import { promoteCheckoutToPrintJob } from './lib/printPricing.js';
 
 function constantTimeEquals(a, b) {
   const hashA = crypto.createHash('sha256').update(String(a)).digest();
@@ -83,14 +84,25 @@ export default async function handler(req, res) {
     );
 
     const isEcom = String(merchantOrderId).startsWith('ECOM-') || udf1.startsWith('ecomId:');
-    const tableName = isEcom ? 'ecom_orders' : 'print_jobs';
+    let tableName = isEcom ? 'ecom_orders' : 'print_jobs';
     const amountColumn = isEcom ? 'total_amount' : 'total_cost';
 
-    const { data: existing, error: fetchError } = await supabase
+    let { data: existing, error: fetchError } = await supabase
       .from(tableName)
       .select(`id, ${amountColumn}, payment_status, phonepe_txn_id`)
       .eq('phonepe_merchant_txn_id', merchantOrderId)
       .maybeSingle();
+
+    if (!isEcom && !fetchError && !existing) {
+      const targetJobId = udf1.startsWith('jobId:') ? udf1.slice(6) : '';
+      let dq = supabase.from('print_checkouts').select('*');
+      dq = targetJobId ? dq.eq('id', targetJobId) : dq.eq('phonepe_merchant_txn_id', merchantOrderId);
+      const draftRes = await dq.maybeSingle();
+      if (!draftRes.error && draftRes.data) {
+        existing = draftRes.data;
+        tableName = 'print_checkouts';
+      }
+    }
 
     if (fetchError) {
       console.error('❌ Webhook DB lookup error:', fetchError.message);
@@ -100,11 +112,6 @@ export default async function handler(req, res) {
     if (!existing) {
       console.warn(`⚠️ Webhook: no matching row in ${tableName} for ${merchantOrderId}`);
       return res.status(200).json({ message: 'OK - order not found' });
-    }
-
-    // Idempotency & terminal-state guard: never downgrade an already-paid order
-    if (existing.payment_status === 'paid') {
-      return res.status(200).json({ message: 'OK - already paid' });
     }
 
     // Amount check on success
@@ -123,6 +130,29 @@ export default async function handler(req, res) {
     }
 
     const pgMode = orderPayload?.paymentDetails?.[0]?.paymentMode || null;
+
+    if (tableName === 'print_checkouts') {
+      if (isSuccess) {
+        await promoteCheckoutToPrintJob(supabase, existing, { phonePeOrderId, pgMode });
+        console.log(`✅ Promoted print_checkouts ${existing.id} (${merchantOrderId}) → print_jobs PAID`);
+        return res.status(200).json({ message: 'OK' });
+      }
+      if (existing.payment_status === 'paid') {
+        return res.status(200).json({ message: 'OK - already paid' });
+      }
+      await supabase
+        .from('print_checkouts')
+        .update({ payment_status: 'failed', phonepe_txn_id: phonePeOrderId || null, updated_at: new Date().toISOString() })
+        .eq('id', existing.id)
+        .neq('payment_status', 'paid');
+      return res.status(200).json({ message: 'OK' });
+    }
+
+    // Idempotency & terminal-state guard: never downgrade an already-paid order
+    if (existing.payment_status === 'paid') {
+      return res.status(200).json({ message: 'OK - already paid' });
+    }
+
     const updates = {
       payment_status: isSuccess ? 'paid' : 'failed',
       payment_method: isEcom ? 'UPI' : 'PhonePe',

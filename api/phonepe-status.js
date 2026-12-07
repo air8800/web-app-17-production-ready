@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { sendStationeryOrderConfirmedEmail } from './ecom-order.js';
+import { promoteCheckoutToPrintJob } from './lib/printPricing.js';
 
 let cachedToken = null;
 let tokenExpiresAt = 0;
@@ -195,7 +196,18 @@ export default async function handler(req, res) {
         const targetJobId = jobId || (udf1.startsWith('jobId:') ? udf1.slice(6) : '');
         let query = supabase.from('print_jobs').select('id, total_cost, payment_status, phonepe_merchant_txn_id');
         query = targetJobId ? query.eq('id', targetJobId) : query.eq('phonepe_merchant_txn_id', orderId);
-        const { data: jobRow, error: jobErr } = await query.maybeSingle();
+        let { data: jobRow, error: jobErr } = await query.maybeSingle();
+        let fromCheckoutDraft = false;
+
+        if (!jobErr && !jobRow) {
+          let dq = supabase.from('print_checkouts').select('*');
+          dq = targetJobId ? dq.eq('id', targetJobId) : dq.eq('phonepe_merchant_txn_id', orderId);
+          const draftRes = await dq.maybeSingle();
+          if (!draftRes.error && draftRes.data) {
+            jobRow = draftRes.data;
+            fromCheckoutDraft = true;
+          }
+        }
 
         if (jobErr || !jobRow) {
           verifiedPaid = false;
@@ -215,26 +227,45 @@ export default async function handler(req, res) {
               paidPaise,
               expectedPaise,
             });
-          } else if (jobRow.payment_status !== 'paid') {
+          } else {
             const pgMode = data?.paymentDetails?.[0]?.paymentMode || null;
-            const jobPatch = {
-              payment_status: 'paid',
-              payment_method: 'PhonePe',
-              phonepe_txn_id: data?.orderId || null,
-              updated_at: new Date().toISOString(),
-              ...(pgMode ? { pg_payment_mode: pgMode } : {}),
-            };
-            const { error: jobUpdErr } = await supabase
-              .from('print_jobs')
-              .update(jobPatch)
-              .eq('id', jobRow.id);
+            if (fromCheckoutDraft) {
+              await promoteCheckoutToPrintJob(supabase, jobRow, {
+                phonePeOrderId: data?.orderId || null,
+                pgMode,
+              });
+            } else if (jobRow.payment_status !== 'paid') {
+              const jobPatch = {
+                payment_status: 'paid',
+                payment_method: 'PhonePe',
+                phonepe_txn_id: data?.orderId || null,
+                updated_at: new Date().toISOString(),
+                ...(pgMode ? { pg_payment_mode: pgMode } : {}),
+              };
+              const { error: jobUpdErr } = await supabase
+                .from('print_jobs')
+                .update(jobPatch)
+                .eq('id', jobRow.id);
 
-            if (jobUpdErr && /pg_payment_mode/i.test(jobUpdErr.message || '')) {
-              const { pg_payment_mode: _pm, ...legacyPatch } = jobPatch;
-              await supabase.from('print_jobs').update(legacyPatch).eq('id', jobRow.id);
+              if (jobUpdErr && /pg_payment_mode/i.test(jobUpdErr.message || '')) {
+                const { pg_payment_mode: _pm, ...legacyPatch } = jobPatch;
+                await supabase.from('print_jobs').update(legacyPatch).eq('id', jobRow.id);
+              }
             }
           }
         }
+      }
+    } else if (state === 'FAILED' && process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+      const isEcom = Boolean(ecomOrderId) || orderId.startsWith('ECOM-') || udf1.startsWith('ecomId:');
+      if (!isEcom) {
+        const targetJobId = jobId || (udf1.startsWith('jobId:') ? udf1.slice(6) : '');
+        let dq = supabase
+          .from('print_checkouts')
+          .update({ payment_status: 'failed', updated_at: new Date().toISOString() })
+          .neq('payment_status', 'paid');
+        dq = targetJobId ? dq.eq('id', targetJobId) : dq.eq('phonepe_merchant_txn_id', orderId);
+        await dq;
       }
     }
 

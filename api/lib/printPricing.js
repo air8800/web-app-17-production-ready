@@ -206,3 +206,91 @@ export function computePrintOrderCost(configs, orderData) {
     error: null,
   };
 }
+
+/**
+ * Promotes a paid row from `print_checkouts` into `print_jobs` atomically so
+ * unpaid/failed orders never enter `print_jobs` or trigger the desktop shop app.
+ */
+export async function promoteCheckoutToPrintJob(supabase, checkoutRow, { phonePeOrderId = null, pgMode = null } = {}) {
+  const nowIso = new Date().toISOString();
+  const checkoutPatch = {
+    payment_status: 'paid',
+    phonepe_txn_id: phonePeOrderId || checkoutRow.phonepe_txn_id || null,
+    updated_at: nowIso,
+    ...(pgMode ? { pg_payment_mode: pgMode } : {}),
+  };
+
+  let { data: claimed, error: claimErr } = await supabase
+    .from('print_checkouts')
+    .update(checkoutPatch)
+    .eq('id', checkoutRow.id)
+    .neq('payment_status', 'paid')
+    .select('*')
+    .maybeSingle();
+
+  if (claimErr && /pg_payment_mode/i.test(claimErr.message || '')) {
+    const { pg_payment_mode: _pm, ...legacyPatch } = checkoutPatch;
+    const retry = await supabase
+      .from('print_checkouts')
+      .update(legacyPatch)
+      .eq('id', checkoutRow.id)
+      .neq('payment_status', 'paid')
+      .select('*')
+      .maybeSingle();
+    claimed = retry.data;
+  }
+
+  const { data: existingJob } = await supabase
+    .from('print_jobs')
+    .select('id')
+    .eq('id', checkoutRow.id)
+    .maybeSingle();
+
+  if (existingJob) return { promoted: false, alreadyExists: true };
+
+  const source = claimed || checkoutRow;
+  const printJobRow = {
+    id: source.id,
+    shop_id: source.shop_id,
+    filename: source.filename,
+    file_url: source.file_url,
+    copies: source.copies || 1,
+    paper_size: source.paper_size,
+    color_mode: source.color_mode,
+    print_type: source.print_type,
+    pages_per_sheet: source.pages_per_sheet || 1,
+    customer_name: source.customer_name || 'Customer',
+    customer_email: source.customer_email || null,
+    customer_phone: source.customer_phone || null,
+    total_cost: source.total_cost,
+    ...(source.shop_cost != null ? { shop_cost: source.shop_cost } : {}),
+    ...(source.platform_fee != null ? { platform_fee: source.platform_fee } : {}),
+    payment_status: 'paid',
+    payment_method: 'PhonePe',
+    job_status: 'pending',
+    recipe: source.recipe || null,
+    total_pages: source.total_pages || null,
+    selected_pages: source.selected_pages || null,
+    order_identification: source.order_identification || 'ON_PAGE',
+    has_edits: Boolean(source.has_edits),
+    phonepe_merchant_txn_id: source.phonepe_merchant_txn_id || null,
+    phonepe_txn_id: phonePeOrderId || source.phonepe_txn_id || null,
+    ...(pgMode ? { pg_payment_mode: pgMode } : {}),
+    updated_at: nowIso,
+  };
+
+  let { error: insertErr } = await supabase
+    .from('print_jobs')
+    .upsert(printJobRow, { onConflict: 'id', ignoreDuplicates: true });
+
+  if (insertErr && /shop_cost|platform_fee|pg_payment_mode/i.test(insertErr.message || '')) {
+    const { shop_cost: _sc, platform_fee: _pf, pg_payment_mode: _pm, ...legacyRow } = printJobRow;
+    const retry = await supabase
+      .from('print_jobs')
+      .upsert(legacyRow, { onConflict: 'id', ignoreDuplicates: true });
+    insertErr = retry.error;
+  }
+
+  if (insertErr) throw insertErr;
+  return { promoted: true, alreadyExists: false };
+}

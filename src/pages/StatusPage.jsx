@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react'
-import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { confirmPhonePeReturn } from '../services/paymentService'
+import { useParams, Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
+import { confirmPhonePeReturn, startPhonePeCheckoutForJob } from '../services/paymentService'
 import { getJobStatus, getShopInfo, subscribeToJobUpdates, startJobStatusPolling, formatCurrency, updatePrintJob } from '../utils/supabase'
 import { Mail, Upload, AlertCircle, RefreshCw, X, CheckCircle2, Store, Printer, Package, CreditCard, Clock, ArrowLeft, FileText, Palette, Copy as CopyIcon, User, Wifi, WifiOff, PartyPopper, HandCoins, Home } from 'lucide-react'
 import useUploadStore from '../stores/uploadStore'
@@ -14,6 +14,7 @@ import { createRecentOrderPayload, getOrderDisplayNumber } from '../utils/orderD
 const StatusPage = () => {
   const { jobId } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const phonePeOrderId = searchParams.get('orderId')
   const ecomOrderIdParam = searchParams.get('ecomOrderId')
@@ -22,8 +23,9 @@ const StatusPage = () => {
   const [shop, setShop] = useState(null)
   const [loading, setLoading] = useState(true)
   const [confirmingPayment, setConfirmingPayment] = useState(!!phonePeOrderId)
+  const [initiatingPayment, setInitiatingPayment] = useState(false)
   const [error, setError] = useState(null)
-  const [paymentNotice, setPaymentNotice] = useState(null)
+  const [paymentNotice, setPaymentNotice] = useState(location.state?.paymentMessage || null)
   const [lastUpdated, setLastUpdated] = useState(new Date())
   const [connectionStatus, setConnectionStatus] = useState('connecting')
 
@@ -232,6 +234,20 @@ const StatusPage = () => {
     loadJobStatus()
   }
 
+  const handlePayNow = async () => {
+    if (initiatingPayment) return
+    setInitiatingPayment(true)
+    try {
+      await startPhonePeCheckoutForJob(jobId)
+    } catch (err) {
+      console.error('PhonePe payment launch failed:', err)
+      setPaymentNotice(err?.message || 'Payment could not be started. Please try again.')
+      await loadJobStatus()
+    } finally {
+      setInitiatingPayment(false)
+    }
+  }
+
   const handleDismissTracking = () => {
     localStorage.removeItem('printget_recent_order')
     navigate('/')
@@ -313,6 +329,7 @@ const StatusPage = () => {
     if (normalized.includes('cancel')) return 'text-red-600 bg-red-100'
     switch (normalized) {
       case 'uploading': return 'text-orange-600 bg-orange-100'
+      case 'awaiting_payment': return 'text-amber-700 bg-amber-100'
       case 'pending': return 'text-yellow-600 bg-yellow-100'
       case 'printing': return 'text-blue-600 bg-blue-100'
       case 'completed': return 'text-green-600 bg-green-100'
@@ -325,6 +342,7 @@ const StatusPage = () => {
     if (normalized.includes('cancel')) return <X className="w-6 h-6 text-red-600" />
     switch (normalized) {
       case 'uploading': return <Upload className="w-6 h-6 text-blue-600" />
+      case 'awaiting_payment': return <CreditCard className="w-6 h-6 text-amber-600" />
       case 'pending': return <Clock className="w-6 h-6 text-amber-600" />
       case 'printing': return <Printer className="w-6 h-6 text-indigo-600" />
       case 'completed': return <CheckCircle2 className="w-6 h-6 text-green-600" />
@@ -337,6 +355,7 @@ const StatusPage = () => {
     if (normalized.includes('cancel')) return 'Cancelled'
     switch (normalized) {
       case 'uploading': return 'Uploading'
+      case 'awaiting_payment': return 'Order Not Placed'
       case 'pending': return 'Pending'
       case 'printing': return 'Printing'
       case 'completed': return 'Completed'
@@ -404,6 +423,13 @@ const StatusPage = () => {
   const normalizedJobStatus = normalizeStatus(statusForDisplay)
   const isCancelled = isCancelledStatus(statusForDisplay)
   const isCompleted = normalizedJobStatus === 'completed'
+  const isUnpaid = job.payment_status !== 'paid' && !isCancelled && !isInterrupted && !isThisJobUploading
+  const isPaymentFailed = isUnpaid && (
+    normalizeStatus(job.payment_status) === 'failed' ||
+    Boolean(location.state?.paymentFailed) ||
+    (Boolean(paymentNotice) && !/still processing/i.test(paymentNotice))
+  )
+  const payableAmountText = formatCurrency(job.total_cost || 0)
   const pickupOrderId = getOrderDisplayNumber(job)
   const pickupOrderLabel = `ID - ${pickupOrderId}`
 
@@ -423,23 +449,39 @@ const StatusPage = () => {
           <InstallButton fullOnMobile />
         </div>
 
-        {(paymentNotice || (job.payment_status !== 'paid' && !isCancelled && !isInterrupted && !isThisJobUploading)) && (
-          <div className="mb-5 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5 min-w-0">
-              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+        {(paymentNotice || isUnpaid) && (
+          <div className={`mb-5 rounded-2xl p-4 sm:p-5 border shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+            isPaymentFailed ? 'bg-red-50 border-red-200' : 'bg-amber-50 border-amber-200'
+          }`}>
+            <div className="flex items-start gap-3 min-w-0">
+              <AlertCircle className={`w-5 h-5 shrink-0 mt-0.5 ${isPaymentFailed ? 'text-red-600' : 'text-amber-600'}`} />
               <div className="min-w-0">
-                <p className="text-sm font-bold text-amber-900">Payment Pending</p>
-                <p className="text-xs text-amber-800 mt-0.5">
-                  {paymentNotice || 'Complete online payment so the shop can start printing your order.'}
+                <p className={`text-sm font-extrabold ${isPaymentFailed ? 'text-red-900' : 'text-amber-900'}`}>
+                  {isPaymentFailed ? 'Order Not Placed — Payment Failed' : 'Order Not Placed — Payment Pending'}
+                </p>
+                <p className={`text-xs mt-1 leading-relaxed ${isPaymentFailed ? 'text-red-800' : 'text-amber-800'}`}>
+                  {paymentNotice
+                    ? `${paymentNotice} Your file has not been sent to the shop yet.`
+                    : 'Your file has not been sent to the shop yet. Complete payment below to place your print order.'}
                 </p>
               </div>
             </div>
-            <button
-              onClick={() => navigate(`/payment/${jobId}`)}
-              className="shrink-0 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl shadow-sm"
-            >
-              Pay Now
-            </button>
+            {isUnpaid && (
+              <button
+                onClick={handlePayNow}
+                disabled={initiatingPayment}
+                className={`shrink-0 inline-flex items-center justify-center gap-2 text-white text-sm font-extrabold px-4 py-3 rounded-xl shadow-md transition-all active:scale-[0.98] disabled:opacity-60 ${
+                  isPaymentFailed ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'
+                }`}
+              >
+                <CreditCard className="w-4 h-4" />
+                <span>
+                  {initiatingPayment
+                    ? 'Opening PhonePe...'
+                    : `${isPaymentFailed ? 'Try Payment Again' : 'Pay Now'} — ${payableAmountText}`}
+                </span>
+              </button>
+            )}
           </div>
         )}
 
@@ -454,14 +496,31 @@ const StatusPage = () => {
               </div>
 
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center flex-shrink-0">
-                  {React.cloneElement(getStatusIcon(statusForDisplay), {
-                    className: `w-5 h-5 ${getStatusIcon(statusForDisplay).props.className.split(' ').slice(2).join(' ')}`
-                  })}
+                <div className={`w-10 h-10 rounded-xl border flex items-center justify-center flex-shrink-0 ${
+                  isPaymentFailed
+                    ? 'bg-red-50 border-red-100'
+                    : isUnpaid
+                      ? 'bg-amber-50 border-amber-100'
+                      : 'bg-blue-50 border-blue-100'
+                }`}>
+                  {isPaymentFailed ? (
+                    <AlertCircle className="w-5 h-5 text-red-600" />
+                  ) : (
+                    React.cloneElement(getStatusIcon(statusForDisplay), {
+                      className: `w-5 h-5 ${getStatusIcon(statusForDisplay).props.className.split(' ').slice(2).join(' ')}`
+                    })
+                  )}
                 </div>
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 leading-none">
-                  {getStatusText(statusForDisplay)}
-                </h1>
+                <div>
+                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 leading-none">
+                    {isUnpaid ? 'Order Not Placed' : getStatusText(statusForDisplay)}
+                  </h1>
+                  {isUnpaid && (
+                    <p className={`text-xs font-bold mt-1.5 ${isPaymentFailed ? 'text-red-600' : 'text-amber-700'}`}>
+                      {isPaymentFailed ? 'Payment failed — try payment again to send order' : 'Waiting for payment — file not sent to shop yet'}
+                    </p>
+                  )}
+                </div>
               </div>
 
               <p className="mt-2 text-xs text-gray-500">
@@ -497,7 +556,7 @@ const StatusPage = () => {
         </div>
 
         {/* Pickup Instruction */}
-        {!isCancelled && (
+        {!isCancelled && !isUnpaid && (
           <div className={`mb-5 rounded-2xl p-3.5 shadow-sm border ${
             isCompleted
               ? 'bg-gradient-to-br from-green-50 to-emerald-50 border-green-200/70'
@@ -677,20 +736,26 @@ const StatusPage = () => {
 
             {/* Order Received */}
             <div className="relative flex gap-4 pb-6">
-              <div className={`absolute left-5 top-10 bottom-0 w-0.5 ${(!isThisJobUploading && !isInterrupted && !isUploadError) ? 'bg-green-200' : 'bg-gray-200'}`} />
+              <div className={`absolute left-5 top-10 bottom-0 w-0.5 ${(!isThisJobUploading && !isInterrupted && !isUploadError && !isUnpaid) ? 'bg-green-200' : 'bg-gray-200'}`} />
               <div className={`relative w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ring-4 ring-white shadow-md ${
-                (!isThisJobUploading && !isInterrupted && !isUploadError)
+                (!isThisJobUploading && !isInterrupted && !isUploadError && !isUnpaid)
                   ? 'bg-gradient-to-br from-green-500 to-emerald-600 text-white'
                   : 'bg-gray-100 text-gray-400 border-2 border-gray-200'
               }`}>
                 <CheckCircle2 className="w-5 h-5" />
               </div>
               <div className="flex-1 min-w-0 pt-1">
-                <p className={`text-sm font-bold ${(!isThisJobUploading && !isInterrupted && !isUploadError) ? 'text-gray-900' : 'text-gray-400'}`}>Order Received</p>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  {(isThisJobUploading || isInterrupted || isUploadError) ? 'Waiting for upload to finish' : 'Your order has been received'}
+                <p className={`text-sm font-bold ${(!isThisJobUploading && !isInterrupted && !isUploadError && !isUnpaid) ? 'text-gray-900' : 'text-gray-500'}`}>
+                  {isUnpaid ? 'Order Not Placed Yet' : 'Order Received'}
                 </p>
-                {(!isThisJobUploading && !isInterrupted && !isUploadError) && (
+                <p className="text-xs text-gray-500 mt-0.5">
+                  {(isThisJobUploading || isInterrupted || isUploadError)
+                    ? 'Waiting for upload to finish'
+                    : isUnpaid
+                      ? 'Waiting for payment — file has not been sent to the shop'
+                      : 'Your order has been received'}
+                </p>
+                {(!isThisJobUploading && !isInterrupted && !isUploadError && !isUnpaid) && (
                   <p className="text-[11px] text-gray-400 mt-1">{new Date(job.created_at).toLocaleString()}</p>
                 )}
               </div>
@@ -702,18 +767,34 @@ const StatusPage = () => {
               <div className={`relative w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 ring-4 ring-white shadow-md ${
                 job.payment_status === 'paid' && !isThisJobUploading && !isInterrupted && !isUploadError
                   ? 'bg-gradient-to-br from-green-500 to-emerald-600 text-white'
-                  : 'bg-gray-100 text-gray-400 border-2 border-gray-200'
+                  : isPaymentFailed
+                    ? 'bg-red-50 text-red-600 border-2 border-red-200'
+                    : 'bg-amber-50 text-amber-600 border-2 border-amber-200'
               }`}>
-                {job.payment_status === 'paid' && !isThisJobUploading && !isInterrupted && !isUploadError ? <CheckCircle2 className="w-5 h-5" /> : <HandCoins className="w-4 h-4" />}
+                {job.payment_status === 'paid' && !isThisJobUploading && !isInterrupted && !isUploadError
+                  ? <CheckCircle2 className="w-5 h-5" />
+                  : isPaymentFailed
+                    ? <AlertCircle className="w-4 h-4" />
+                    : <HandCoins className="w-4 h-4" />}
               </div>
               <div className="flex-1 min-w-0 pt-1">
-                <p className={`text-sm font-bold ${job.payment_status === 'paid' && !isThisJobUploading && !isInterrupted && !isUploadError ? 'text-gray-900' : 'text-gray-400'}`}>Payment Method</p>
+                <p className={`text-sm font-bold ${
+                  job.payment_status === 'paid' && !isThisJobUploading && !isInterrupted && !isUploadError
+                    ? 'text-gray-900'
+                    : isPaymentFailed
+                      ? 'text-red-700'
+                      : 'text-amber-800'
+                }`}>
+                  {isPaymentFailed ? 'Payment Failed' : 'Payment'}
+                </p>
                 <p className="text-xs text-gray-500 mt-0.5">
                   {(isThisJobUploading || isInterrupted || isUploadError)
                     ? 'Pending — upload in progress'
                     : (job.payment_status === 'paid'
                       ? (job.payment_method === 'Pay at Shop' ? 'Pay at Shop' : 'Paid Online (PhonePe / UPI)')
-                      : 'Pending Payment')}
+                      : isPaymentFailed
+                        ? 'Payment did not go through — tap "Try Payment Again" above'
+                        : 'Pending payment — complete payment above to place order')}
                 </p>
                 {job.payment_status === 'paid' && !isThisJobUploading && !isInterrupted && !isUploadError && (
                   <p className="text-[11px] text-gray-400 mt-1">{new Date(job.updated_at).toLocaleString()}</p>

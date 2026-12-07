@@ -66,7 +66,7 @@ const PaymentPage = () => {
       const { data: shopData } = await getShopInfo(jobData.shop_id)
       if (shopData) setShop(shopData)
 
-      if (isOnlinePaymentMethod(jobData) && !autoPayAttempted.current) {
+      if (jobData.payment_method !== 'Pay at Shop' && !autoPayAttempted.current) {
         autoPayAttempted.current = true
         setLoading(false)
         setRedirectingToPhonePe(true)

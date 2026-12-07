@@ -422,10 +422,32 @@ export const uploadFile = async (file, shopId) => {
 // ORDER FUNCTIONS
 // ============================================================================
 
+const buildPrintOrderFields = (jobData) => ({
+  shop_id: jobData.shop_id,
+  filename: jobData.filename,
+  file_url: jobData.file_url,
+  copies: jobData.copies,
+  paper_size: jobData.paper_size,
+  color_mode: jobData.color_mode,
+  print_type: jobData.print_type,
+  pages_per_sheet: jobData.pages_per_sheet,
+  customer_name: jobData.customer_name || 'Customer',
+  customer_email: jobData.customer_email || null,
+  customer_phone: jobData.customer_phone || null,
+  total_cost: jobData.total_cost,
+  ...(jobData.shop_cost != null ? { shop_cost: jobData.shop_cost } : {}),
+  ...(jobData.platform_fee != null ? { platform_fee: jobData.platform_fee } : {}),
+  payment_status: jobData.payment_status || 'pending',
+  payment_method: jobData.payment_method || 'PhonePe',
+  recipe: jobData.recipe || null,
+  total_pages: jobData.total_pages || null,
+  selected_pages: jobData.selected_pages || null,
+  order_identification: jobData.order_identification || 'ON_PAGE',
+  has_edits: jobData.has_edits || false
+})
+
 export const submitPrintJob = async (jobData) => {
   try {
-    
-
     if (!jobData.shop_id) {
       throw new Error('Shop ID is required')
     }
@@ -434,31 +456,9 @@ export const submitPrintJob = async (jobData) => {
       throw new Error('Filename is required')
     }
 
-    // Build insert data with recipe metadata
     const insertData = {
-      shop_id: jobData.shop_id,
-      filename: jobData.filename,
-      file_url: jobData.file_url,
-      copies: jobData.copies,
-      paper_size: jobData.paper_size,
-      color_mode: jobData.color_mode,
-      print_type: jobData.print_type,
-      pages_per_sheet: jobData.pages_per_sheet,
-      customer_name: jobData.customer_name || 'Customer',
-      customer_email: jobData.customer_email,
-      customer_phone: jobData.customer_phone,
-      total_cost: jobData.total_cost,
-      ...(jobData.shop_cost != null ? { shop_cost: jobData.shop_cost } : {}),
-      ...(jobData.platform_fee != null ? { platform_fee: jobData.platform_fee } : {}),
-      payment_status: jobData.payment_status || 'pending',
-      payment_method: jobData.payment_method || 'PhonePe',
-      job_status: 'pending',
-      // Recipe metadata for desktop app (cpdf)
-      recipe: jobData.recipe || null,
-      total_pages: jobData.total_pages || null,
-      selected_pages: jobData.selected_pages || null,
-      order_identification: jobData.order_identification || 'ON_PAGE',
-      has_edits: jobData.has_edits || false
+      ...buildPrintOrderFields(jobData),
+      job_status: 'pending'
     }
 
     let { data, error } = await supabase
@@ -479,11 +479,42 @@ export const submitPrintJob = async (jobData) => {
       throw new Error(`Failed to submit job: ${error.message}`)
     }
 
-    
     return { data, error: null }
 
   } catch (error) {
     console.error('❌ Submit error:', error)
+    return { data: null, error: { message: error.message } }
+  }
+}
+
+export const submitPrintCheckout = async (jobData) => {
+  try {
+    if (!jobData.shop_id) {
+      throw new Error('Shop ID is required')
+    }
+    if (!jobData.filename) {
+      throw new Error('Filename is required')
+    }
+
+    const insertData = {
+      ...buildPrintOrderFields(jobData),
+      payment_status: 'pending'
+    }
+
+    const { data, error } = await supabase
+      .from('print_checkouts')
+      .insert(insertData)
+      .select()
+      .single()
+
+    if (error) {
+      console.error('❌ Checkout staging error:', error)
+      throw new Error(`Failed to create checkout: ${error.message}`)
+    }
+
+    return { data, error: null }
+  } catch (error) {
+    console.error('❌ Submit checkout error:', error)
     return { data: null, error: { message: error.message } }
   }
 }
@@ -553,7 +584,29 @@ export const getJobStatus = async (jobId) => {
       throw new Error(`Failed to get job status: ${error.message}`)
     }
 
-    return { data, error: null }
+    if (data) {
+      return { data, error: null }
+    }
+
+    const { data: checkoutData, error: checkoutError } = await supabase
+      .from('print_checkouts')
+      .select('*')
+      .eq('id', jobId)
+      .maybeSingle()
+
+    if (checkoutError) {
+      console.error('❌ Checkout status error:', checkoutError)
+      throw new Error(`Failed to get job status: ${checkoutError.message}`)
+    }
+
+    if (checkoutData) {
+      return {
+        data: { ...checkoutData, job_status: 'awaiting_payment', is_checkout_draft: true },
+        error: null
+      }
+    }
+
+    return { data: null, error: null }
 
   } catch (error) {
     console.error('❌ Job status error:', error)
@@ -573,18 +626,35 @@ export const getJobsByIds = async (jobIds) => {
       return { data: [], error: null }
     }
 
-    const { data, error } = await supabase
-      .from('print_jobs')
-      .select('*, shops:shop_id(name, address)')
-      .in('id', validIds)
-      .order('created_at', { ascending: false })
+    const [jobsRes, checkoutsRes] = await Promise.all([
+      supabase
+        .from('print_jobs')
+        .select('*, shops:shop_id(name, address)')
+        .in('id', validIds),
+      supabase
+        .from('print_checkouts')
+        .select('*, shops:shop_id(name, address)')
+        .in('id', validIds)
+    ])
 
-    if (error) {
-      console.error('❌ Jobs history error:', error)
-      throw new Error(`Failed to get jobs history: ${error.message}`)
+    if (jobsRes.error) {
+      console.error('❌ Jobs history error:', jobsRes.error)
+      throw new Error(`Failed to get jobs history: ${jobsRes.error.message}`)
     }
 
-    return { data, error: null }
+    const jobsById = new Map()
+    for (const row of checkoutsRes.data || []) {
+      jobsById.set(row.id, { ...row, job_status: 'awaiting_payment', is_checkout_draft: true })
+    }
+    for (const row of jobsRes.data || []) {
+      jobsById.set(row.id, row)
+    }
+
+    const merged = Array.from(jobsById.values()).sort(
+      (a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+    )
+
+    return { data: merged, error: null }
 
   } catch (error) {
     console.error('❌ Jobs history error:', error)
@@ -598,24 +668,25 @@ export const updatePrintJob = async (jobId, updates) => {
       throw new Error('Job ID is required')
     }
 
+    const nowIso = new Date().toISOString()
     let { data, error } = await supabase
       .from('print_jobs')
       .update({
         ...updates,
-        updated_at: new Date().toISOString()
+        updated_at: nowIso
       })
       .eq('id', jobId)
       .select()
-      .single()
+      .maybeSingle()
 
     if (error && /shop_cost|platform_fee/i.test(error.message || '')) {
       const { shop_cost: _sc, platform_fee: _pf, ...legacyUpdates } = updates
       const retry = await supabase
         .from('print_jobs')
-        .update({ ...legacyUpdates, updated_at: new Date().toISOString() })
+        .update({ ...legacyUpdates, updated_at: nowIso })
         .eq('id', jobId)
         .select()
-        .single()
+        .maybeSingle()
       data = retry.data
       error = retry.error
     }
@@ -625,8 +696,28 @@ export const updatePrintJob = async (jobId, updates) => {
       throw new Error(`Failed to update job: ${error.message}`)
     }
 
-    
-    return { data, error: null }
+    if (data) {
+      return { data, error: null }
+    }
+
+    // If order is still staged in print_checkouts (pre-payment), update it there instead
+    const { job_status: _js, ...checkoutUpdates } = updates
+    const { data: checkoutData, error: checkoutError } = await supabase
+      .from('print_checkouts')
+      .update({ ...checkoutUpdates, updated_at: nowIso })
+      .eq('id', jobId)
+      .select()
+      .maybeSingle()
+
+    if (checkoutError) {
+      console.error('❌ Checkout update error:', checkoutError)
+      throw new Error(`Failed to update checkout: ${checkoutError.message}`)
+    }
+
+    return {
+      data: checkoutData ? { ...checkoutData, job_status: 'awaiting_payment', is_checkout_draft: true } : null,
+      error: null
+    }
 
   } catch (error) {
     console.error('❌ Job update error:', error)
@@ -728,7 +819,7 @@ export const subscribeToJobUpdates = (jobId, callback) => {
     .channel(`job_updates_${jobId}`)
     .on('postgres_changes',
       {
-        event: 'UPDATE',
+        event: '*',
         schema: 'public',
         table: 'print_jobs',
         filter: `id=eq.${jobId}`

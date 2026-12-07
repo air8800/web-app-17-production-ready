@@ -196,6 +196,7 @@ export default async function handler(req, res) {
     let amount = 0;
     let computedShopCost = null;
     let computedPlatformFee = null;
+    let printSourceTable = 'print_jobs';
     let merchantOrderId = '';
     let redirectUrlAfterPay = '';
     let prefillPhone = null;
@@ -233,11 +234,25 @@ export default async function handler(req, res) {
       udf1 = `ecomId:${ecomOrderId}`;
       checkoutMessage = 'PrintGet Stationery Order';
     } else {
-      const { data: job, error: jobError } = await supabase
+      let { data: job, error: jobError } = await supabase
         .from('print_jobs')
         .select('*')
         .eq('id', jobId)
         .maybeSingle();
+
+      if (!jobError && !job) {
+        const draftRes = await supabase
+          .from('print_checkouts')
+          .select('*')
+          .eq('id', jobId)
+          .maybeSingle();
+        if (!draftRes.error && draftRes.data) {
+          job = draftRes.data;
+          printSourceTable = 'print_checkouts';
+        } else if (draftRes.error && !/does not exist|relation .* not found/i.test(draftRes.error.message || '')) {
+          jobError = draftRes.error;
+        }
+      }
 
       if (jobError) {
         console.error('❌ Supabase job lookup error:', jobError.message);
@@ -253,7 +268,7 @@ export default async function handler(req, res) {
       if (jobStatus === 'cancelled') {
         return res.status(400).json({ error: 'This order has been cancelled' });
       }
-      if (job.file_url === '__uploading__') {
+      if (!job.file_url || job.file_url === '__uploading__') {
         return res.status(409).json({ error: 'Please wait until your file upload finishes before paying.' });
       }
 
@@ -287,7 +302,7 @@ export default async function handler(req, res) {
             });
             amount = computed.cost;
             await supabase
-              .from('print_jobs')
+              .from(printSourceTable)
               .update({ total_cost: amount, updated_at: new Date().toISOString() })
               .eq('id', jobId);
           } else {
@@ -397,18 +412,18 @@ export default async function handler(req, res) {
         ...(computedShopCost != null ? { shop_cost: computedShopCost, platform_fee: computedPlatformFee } : {}),
       };
       let { error: updateErr } = await supabase
-        .from('print_jobs')
+        .from(printSourceTable)
         .update(jobPatch)
         .eq('id', jobId);
 
       if (updateErr && /shop_cost|platform_fee/i.test(updateErr.message || '')) {
         const { shop_cost: _sc, platform_fee: _pf, ...legacyPatch } = jobPatch;
-        const retry = await supabase.from('print_jobs').update(legacyPatch).eq('id', jobId);
+        const retry = await supabase.from(printSourceTable).update(legacyPatch).eq('id', jobId);
         updateErr = retry.error;
       }
 
       if (updateErr) {
-        console.error('❌ Failed to save merchant txn on print_jobs:', updateErr.message);
+        console.error(`❌ Failed to save merchant txn on ${printSourceTable}:`, updateErr.message);
         return res.status(500).json({ error: 'Could not initialize payment session' });
       }
     }

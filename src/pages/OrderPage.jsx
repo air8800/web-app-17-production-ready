@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, lazy, Suspense, useCallback } from 'react'
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
-import { getShopInfo, getShopPricing, calculateOrderCost, uploadFile, uploadFileChunked, submitPrintJob, submitPrintJobImmediate, formatCurrency, updatePaymentStatus, updatePrintJob, sanitizeFilename } from '../utils/supabase'
+import { getShopInfo, getShopPricing, calculateOrderCost, uploadFile, uploadFileChunked, submitPrintCheckout, submitPrintJob, submitPrintJobImmediate, formatCurrency, updatePaymentStatus, updatePrintJob, sanitizeFilename } from '../utils/supabase'
 import useUploadStore from '../stores/uploadStore'
 import { usePdfController, USE_NEW_PDF_CONTROLLER } from '../utils/pdf2/controller/usePdfController'
 import usePDFStore from '../stores/pdfStore'
@@ -1567,7 +1567,9 @@ const OrderPage = () => {
           await startPhonePeCheckoutForJob(waJobId)
         } catch (payErr) {
           console.error('PhonePe redirect failed:', payErr)
-          navigate(`/payment/${waJobId}`)
+          navigate(`/status/${waJobId}`, {
+            state: { paymentFailed: true, paymentMessage: payErr?.message || 'Could not open payment page. Please try again.' }
+          })
         }
         return
       }
@@ -1601,9 +1603,9 @@ const OrderPage = () => {
       }
 
       setShowSubmitPopup(true)
-      setSubmitPopupMessage('Creating your order & opening PhonePe...')
+      setSubmitPopupMessage('Preparing your order & opening PhonePe...')
 
-      const jobResult = await submitPrintJob({
+      const jobResult = await submitPrintCheckout({
         shop_id: shopId,
         filename: orderData.filename,
         file_url: finalFileUrl,
@@ -1642,7 +1644,9 @@ const OrderPage = () => {
         await startPhonePeCheckoutForJob(jobId)
       } catch (payErr) {
         console.error('PhonePe redirect failed:', payErr)
-        navigate(`/payment/${jobId}`)
+        navigate(`/status/${jobId}`, {
+          state: { paymentFailed: true, paymentMessage: payErr?.message || 'Could not open payment page. Please try again.' }
+        })
       }
     } catch (error) {
       setShowSubmitPopup(false)

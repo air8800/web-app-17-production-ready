@@ -116,6 +116,22 @@ const HistoryPage = () => {
       </div>
 
       <div className="max-w-3xl mx-auto px-4 mt-6">
+        <Link
+          to="/track"
+          className="mb-5 flex items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3.5 hover:bg-amber-100/70 transition-colors"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
+              <Package className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="text-sm font-bold text-gray-900">Track a Stationery Order</div>
+              <div className="text-xs text-amber-900/80">Have an Order Number or Tracking Number? Check parcel delivery status &rarr;</div>
+            </div>
+          </div>
+          <span className="text-xs font-bold text-amber-900 shrink-0">Track &rarr;</span>
+        </Link>
+
         {loading ? (
           <div className="space-y-4">
             {[1, 2, 3].map(i => (

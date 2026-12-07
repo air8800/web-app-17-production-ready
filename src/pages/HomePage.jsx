@@ -491,6 +491,13 @@ const HomePage = () => {
           <PrintGetLogo to="/" size="md" />
           <div className="flex items-center gap-2 sm:gap-3">
             <InstallButton />
+            <Link
+              to="/track"
+              className="flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2.5 bg-amber-50/90 border border-amber-200 rounded-2xl text-xs sm:text-sm font-bold text-amber-900 hover:bg-amber-600 hover:text-white hover:border-amber-600 transition-all active:scale-95 shadow-sm group"
+            >
+              <Package className="w-4 h-4 text-amber-600 group-hover:text-white transition-colors" />
+              <span>Track Order</span>
+            </Link>
             <Link 
               to="/history" 
               className="flex items-center gap-2 px-3 py-1.5 sm:px-5 sm:py-2.5 bg-white/80 border border-blue-100 rounded-2xl text-sm font-bold text-gray-800 hover:bg-blue-600 hover:text-white hover:border-blue-600 transition-all active:scale-95 shadow-sm shadow-blue-100/20 group"
@@ -1067,6 +1074,9 @@ const HomePage = () => {
                 </li>
                 <li>
                   <Link to="/history" className="hover:text-blue-400 transition-colors">My Orders</Link>
+                </li>
+                <li>
+                  <Link to="/track" className="hover:text-blue-400 transition-colors">Track Stationery Order</Link>
                 </li>
               </ul>
             </div>

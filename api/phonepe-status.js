@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { sendStationeryOrderConfirmedEmail } from './ecom-order.js';
 
 let cachedToken = null;
 let tokenExpiresAt = 0;
@@ -120,6 +121,7 @@ export default async function handler(req, res) {
 
     let verifiedPaid = isGatewayCompleted;
     let mismatchError = null;
+    let resolvedOrderCode = null;
 
     if (isGatewayCompleted && process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY) {
       const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
@@ -127,7 +129,7 @@ export default async function handler(req, res) {
 
       if (isEcom) {
         const targetId = ecomOrderId || (udf1.startsWith('ecomId:') ? udf1.slice(7) : '');
-        let query = supabase.from('ecom_orders').select('id, total_amount, payment_status, phonepe_merchant_txn_id');
+        let query = supabase.from('ecom_orders').select('id, order_code, total_amount, payment_status, phonepe_merchant_txn_id');
         query = targetId ? query.eq('id', targetId) : query.eq('phonepe_merchant_txn_id', orderId);
         const { data: ecomRow, error: ecomErr } = await query.maybeSingle();
 
@@ -135,6 +137,7 @@ export default async function handler(req, res) {
           verifiedPaid = false;
           mismatchError = 'Matching stationery order not found';
         } else {
+          resolvedOrderCode = ecomRow.order_code || null;
           const boundMatches =
             ecomRow.phonepe_merchant_txn_id === orderId || udf1 === `ecomId:${ecomRow.id}`;
           const expectedPaise = Math.round(Number(ecomRow.total_amount) * 100);
@@ -150,16 +153,42 @@ export default async function handler(req, res) {
               expectedPaise,
             });
           } else if (ecomRow.payment_status !== 'paid') {
-            await supabase
+            const pgMode = data?.paymentDetails?.[0]?.paymentMode || null;
+            const ecomPatch = {
+              payment_status: 'paid',
+              payment_method: 'UPI',
+              order_status: 'confirmed',
+              phonepe_txn_id: data?.orderId || null,
+              updated_at: new Date().toISOString(),
+              ...(pgMode ? { pg_payment_mode: pgMode } : {}),
+            };
+            let { data: updatedEcom, error: ecomUpdErr } = await supabase
               .from('ecom_orders')
-              .update({
-                payment_status: 'paid',
-                payment_method: 'UPI',
-                order_status: 'confirmed',
-                phonepe_txn_id: data?.orderId || null,
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', ecomRow.id);
+              .update(ecomPatch)
+              .eq('id', ecomRow.id)
+              .neq('payment_status', 'paid')
+              .select('*')
+              .maybeSingle();
+
+            if (ecomUpdErr && /pg_payment_mode/i.test(ecomUpdErr.message || '')) {
+              const { pg_payment_mode: _pm, ...legacyPatch } = ecomPatch;
+              const retry = await supabase
+                .from('ecom_orders')
+                .update(legacyPatch)
+                .eq('id', ecomRow.id)
+                .neq('payment_status', 'paid')
+                .select('*')
+                .maybeSingle();
+              updatedEcom = retry.data;
+            }
+
+            if (updatedEcom) {
+              try {
+                await sendStationeryOrderConfirmedEmail(updatedEcom);
+              } catch (mailErr) {
+                console.warn('⚠️ E-Com status confirmation email failed:', mailErr.message);
+              }
+            }
           }
         }
       } else {
@@ -187,23 +216,35 @@ export default async function handler(req, res) {
               expectedPaise,
             });
           } else if (jobRow.payment_status !== 'paid') {
-            await supabase
+            const pgMode = data?.paymentDetails?.[0]?.paymentMode || null;
+            const jobPatch = {
+              payment_status: 'paid',
+              payment_method: 'PhonePe',
+              phonepe_txn_id: data?.orderId || null,
+              updated_at: new Date().toISOString(),
+              ...(pgMode ? { pg_payment_mode: pgMode } : {}),
+            };
+            const { error: jobUpdErr } = await supabase
               .from('print_jobs')
-              .update({
-                payment_status: 'paid',
-                payment_method: 'PhonePe',
-                phonepe_txn_id: data?.orderId || null,
-                updated_at: new Date().toISOString(),
-              })
+              .update(jobPatch)
               .eq('id', jobRow.id);
+
+            if (jobUpdErr && /pg_payment_mode/i.test(jobUpdErr.message || '')) {
+              const { pg_payment_mode: _pm, ...legacyPatch } = jobPatch;
+              await supabase.from('print_jobs').update(legacyPatch).eq('id', jobRow.id);
+            }
           }
         }
       }
     }
 
+    const finalState = verifiedPaid ? 'COMPLETED' : (isGatewayCompleted ? 'FAILED' : state);
     return res.status(200).json({
       success: verifiedPaid,
-      state: verifiedPaid ? 'COMPLETED' : (isGatewayCompleted ? 'FAILED' : state),
+      paid: verifiedPaid,
+      failed: finalState === 'FAILED',
+      state: finalState,
+      orderCode: resolvedOrderCode,
       merchantOrderId: data?.merchantOrderId,
       phonePeOrderId: data?.orderId,
       amount: amountRupees,

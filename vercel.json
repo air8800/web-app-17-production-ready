@@ -25,6 +25,14 @@
             "destination": "/api/phonepe-initiate?warm=1"
         },
         {
+            "source": "/ecom",
+            "destination": "/ecom/index.html"
+        },
+        {
+            "source": "/ecom/",
+            "destination": "/ecom/index.html"
+        },
+        {
             "source": "/((?!api|assets|.*\\.css|.*\\.js|.*\\.ico|.*\\.png|.*\\.jpg|.*\\.svg|.*\\.webp|.*\\.woff|.*\\.woff2|.*\\.xml|.*\\.txt|.*\\.json).*)",
             "destination": "/index.html"
         }

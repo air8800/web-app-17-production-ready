@@ -2393,6 +2393,8 @@ async function verifyReturnedEcomPayment(ecomOrderId, ppOrderId) {
   triggerToast('Verifying your stationery payment...');
   try {
     let data = null;
+    let isPaid = false;
+    let isFailed = false;
     for (let attempt = 0; attempt < 5; attempt++) {
       const res = await fetch(
         `/api/phonepe-status?orderId=${encodeURIComponent(ppOrderId)}&ecomOrderId=${encodeURIComponent(ecomOrderId)}`
@@ -2405,13 +2407,15 @@ async function verifyReturnedEcomPayment(ecomOrderId, ppOrderId) {
         break;
       }
       data = await res.json();
-      if (data.paid || data.failed) break;
+      isPaid = Boolean(data && (data.paid || (data.success && data.state === 'COMPLETED')));
+      isFailed = Boolean(data && !isPaid && (data.failed || data.state === 'FAILED'));
+      if (isPaid || isFailed) break;
       if (attempt < 4) {
         await new Promise(r => setTimeout(r, 1800));
       }
     }
 
-    if (data && data.paid) {
+    if (isPaid) {
       const pendingMap = safeReadStorage(PENDING_CHECKOUT_STORAGE_KEY, {});
       const pending = (pendingMap && typeof pendingMap === 'object' ? pendingMap[ecomOrderId] : null) || {};
       if (pendingMap && pendingMap[ecomOrderId]) {
@@ -2438,7 +2442,7 @@ async function verifyReturnedEcomPayment(ecomOrderId, ppOrderId) {
         payMethod: 'UPI',
         purchasedIds: pending.purchasedIds || extractPurchasedProductIds(state.cart)
       });
-    } else if (data && data.failed) {
+    } else if (isFailed) {
       triggerToast('Payment was cancelled or declined. Your bag is saved so you can try again.');
     } else {
       triggerToast('Payment is still confirming. Refresh in a moment if amount was debited.');

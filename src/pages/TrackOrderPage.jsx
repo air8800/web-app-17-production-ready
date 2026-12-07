@@ -68,7 +68,7 @@ const TrackOrderPage = () => {
 
   usePageTitle({
     title: 'Track Stationery Order - PrintGet',
-    description: 'Track your PrintGet Stationery Store order status and courier delivery updates.',
+    description: 'Track your PrintGet Stationery Store order using your Order Number or Tracking Number.',
     path: '/track',
   })
 
@@ -86,8 +86,8 @@ const TrackOrderPage = () => {
     if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2)
     else if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1)
 
-    if (!/^PG-[A-Z0-9]{4,12}$/.test(cleanCode)) {
-      setError('Please enter a valid Order Code (for example, PG-1A2B3C).')
+    if (!/^[A-Z0-9-]{4,40}$/.test(cleanCode)) {
+      setError('Please enter your Order Number (e.g. PG-8F2A1C) or Courier Tracking Number.')
       return
     }
     if (!/^[6-9]\d{9}$/.test(digits)) {
@@ -146,7 +146,7 @@ const TrackOrderPage = () => {
           </span>
           <h1 className="text-2xl sm:text-3xl font-bold mt-1">Track Your Stationery Order</h1>
           <p className="text-sm text-stone-500 mt-1">
-            Enter your Order Code and checkout mobile number for live delivery updates.
+            Enter your Order Number (or Tracking Number) and checkout mobile number for live delivery updates.
           </p>
         </div>
 
@@ -154,14 +154,14 @@ const TrackOrderPage = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-stone-600 mb-1" htmlFor="trackOrderCode">
-                Order Code
+                Order Number / Tracking Number
               </label>
               <input
                 id="trackOrderCode"
                 type="text"
                 value={orderCode}
                 onChange={(e) => setOrderCode(e.target.value.toUpperCase())}
-                placeholder="e.g. PG-8F2A1C"
+                placeholder="e.g. PG-8F2A1C or Tracking ID"
                 className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm font-mono uppercase focus:outline-none focus:border-stone-900"
                 required
               />

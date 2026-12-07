@@ -37,12 +37,6 @@ function generateOrderCode() {
   return `PG-${rand}`;
 }
 
-function constantTimeEquals(a, b) {
-  const hashA = crypto.createHash('sha256').update(String(a || '')).digest();
-  const hashB = crypto.createHash('sha256').update(String(b || '')).digest();
-  return crypto.timingSafeEqual(hashA, hashB);
-}
-
 function escapeHtml(val) {
   return String(val ?? '')
     .replace(/&/g, '&amp;')
@@ -85,40 +79,24 @@ function resolveMaskedTrackingUrl(rawUrl, courier, trackingNumber) {
   return null;
 }
 
-const ALLOWED_ECOM_STATUSES = new Set([
-  'awaiting_payment',
-  'pending_verification',
-  'confirmed',
-  'packed',
-  'shipped',
-  'out_for_delivery',
-  'delivered',
-  'cancelled',
-]);
-
-const STATUS_LABELS = {
-  awaiting_payment: 'Awaiting Payment',
-  pending_verification: 'Order Received (COD)',
-  confirmed: 'Order Confirmed',
-  packed: 'Packed & Ready for Dispatch',
-  shipped: 'Shipped',
-  out_for_delivery: 'Out for Delivery',
-  delivered: 'Delivered',
-  cancelled: 'Cancelled',
-};
-
-async function sendStationeryStatusEmail(order) {
+export async function sendStationeryOrderConfirmedEmail(order) {
   const email = String(order?.customer_email || '').trim();
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return false;
   const EMAIL_USER = process.env.EMAIL_USER || 'hello@printget.in';
   const EMAIL_PASS = process.env.EMAIL_PASS;
   if (!EMAIL_PASS) return false;
 
+  const orderCode = String(order.order_code || order.id || '').slice(0, 16);
   const appUrl = (process.env.APP_URL || 'https://www.printget.in').replace(/\/$/, '');
-  const trackLink = `${appUrl}/track?code=${encodeURIComponent(order.order_code)}`;
-  const statusLabel = STATUS_LABELS[order.order_status] || order.order_status;
-  const courier = resolveMaskedCourier(order.courier);
-  const trackingNumber = order.tracking_number ? String(order.tracking_number).trim() : null;
+  const trackLink = `${appUrl}/track?code=${encodeURIComponent(orderCode)}`;
+  const isCod = String(order.payment_method || '').toUpperCase() === 'COD';
+  const amountLabel = isCod ? 'Payable on Delivery (COD)' : 'Amount Paid (UPI)';
+  const itemLinesHtml = Array.isArray(order.items)
+    ? order.items.map((it) => `<li>${escapeHtml(it.qty)}× ${escapeHtml(it.title)} — ₹${escapeHtml(it.lineTotal)}</li>`).join('')
+    : '';
+  const itemLinesText = Array.isArray(order.items)
+    ? order.items.map((it) => `- ${it.qty}x ${it.title} (Rs. ${it.lineTotal})`).join('\n')
+    : '';
 
   const transporter = nodemailer.createTransport({
     host: 'smtp.gmail.com',
@@ -130,9 +108,9 @@ async function sendStationeryStatusEmail(order) {
     auth: { user: EMAIL_USER, pass: EMAIL_PASS },
   });
 
-  const subject = `${statusLabel} — Stationery Order ${order.order_code}`;
-  const html = `<!DOCTYPE html><html><body style="font-family:sans-serif;background:#f1f5f9;padding:32px 16px;"><div style="max-width:480px;margin:auto;background:#fff;border-radius:16px;padding:24px;"><h2>${escapeHtml(statusLabel)}</h2><p>Hi <strong>${escapeHtml(order.customer_name || 'there')}</strong>,</p><p>Your PrintGet stationery order <strong>${escapeHtml(order.order_code)}</strong> is now: <strong>${escapeHtml(statusLabel)}</strong>.</p>${courier ? `<p><strong>Courier:</strong> ${escapeHtml(courier)}</p>` : ''}${trackingNumber ? `<p><strong>Tracking ID:</strong> ${escapeHtml(trackingNumber)}</p>` : ''}<p style="margin:20px 0;"><a href="${escapeHtml(trackLink)}" style="display:inline-block;background:#161513;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:700;">Track Your Order &rarr;</a></p><p style="font-size:13px;color:#64748b;">Need help? Contact <a href="mailto:support@printget.in">support@printget.in</a>.</p></div></body></html>`;
-  const text = `PrintGet Stationery Update (${order.order_code})\nStatus: ${statusLabel}\n${courier ? `Courier: ${courier}\n` : ''}${trackingNumber ? `Tracking ID: ${trackingNumber}\n` : ''}Track here: ${trackLink}`;
+  const subject = `Stationery order confirmed — ${orderCode}`;
+  const html = `<!DOCTYPE html><html><body style="font-family:sans-serif;background:#f1f5f9;padding:32px 16px;"><div style="max-width:480px;margin:auto;background:#fff;border-radius:16px;padding:24px;"><h2 style="margin-top:0;">Order Confirmed — ${escapeHtml(orderCode)}</h2><p>Hi <strong>${escapeHtml(order.customer_name || 'there')}</strong>, thank you for your stationery order on PrintGet.</p><p><strong>${amountLabel}:</strong> ₹${escapeHtml(order.total_amount)}</p>${itemLinesHtml ? `<ul style="padding-left:18px;font-size:14px;color:#334155;">${itemLinesHtml}</ul>` : ''}<p><strong>Delivery Address:</strong> ${escapeHtml(order.address)}, ${escapeHtml(order.city)} - ${escapeHtml(order.pincode)}</p><p style="margin:20px 0;"><a href="${escapeHtml(trackLink)}" style="display:inline-block;background:#161513;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:700;">Track Your Order &rarr;</a></p><p style="font-size:13px;color:#64748b;">Need help? Contact <a href="mailto:support@printget.in">support@printget.in</a>.</p></div></body></html>`;
+  const text = `PrintGet Stationery Order Confirmed (${orderCode})\nHi ${order.customer_name || 'there'}, thank you for your stationery order.\n${amountLabel}: Rs. ${order.total_amount}\n${itemLinesText ? `${itemLinesText}\n` : ''}Address: ${order.address}, ${order.city} - ${order.pincode}\nTrack order: ${trackLink}`;
 
   await transporter.sendMail({
     from: `"PrintGet Stationery" <${EMAIL_USER}>`,
@@ -146,27 +124,9 @@ async function sendStationeryStatusEmail(order) {
   return true;
 }
 
-function checkAdminAuth(req, res) {
-  const adminSecret = process.env.ECOM_ADMIN_SECRET;
-  if (!adminSecret) {
-    res.status(500).json({ error: 'Stationery admin passcode is not configured on the server.' });
-    return false;
-  }
-  const authHeader = String(req.headers['authorization'] || '');
-  const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-  const headerToken = String(req.headers['x-admin-secret'] || '').trim();
-  const provided = bearer || headerToken;
-  if (!provided || !constantTimeEquals(provided, adminSecret)) {
-    res.status(401).json({ error: 'Invalid admin passcode.' });
-    return false;
-  }
-  return true;
-}
-
 /**
- * GET /api/ecom-order?orderCode=PG-XXXXXX&phone=9876543210  -> Masked customer tracking lookup
- * POST /api/ecom-order (default)                             -> Create authoritative order
- * POST /api/ecom-order { action: 'admin-list' | 'admin-update' } -> Private owner order panel
+ * GET /api/ecom-order?orderCode=...&phone=9876543210 -> Masked customer tracking lookup (by Order Code or Tracking Number)
+ * POST /api/ecom-order                               -> Create authoritative order
  */
 export default async function handler(req, res) {
   const origin = req.headers['origin'] || '';
@@ -175,7 +135,7 @@ export default async function handler(req, res) {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-admin-secret');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -191,11 +151,11 @@ export default async function handler(req, res) {
   if (req.method === 'GET') {
     const rawCode = Array.isArray(req.query?.orderCode) ? req.query.orderCode[0] : req.query?.orderCode;
     const rawPhone = Array.isArray(req.query?.phone) ? req.query.phone[0] : req.query?.phone;
-    const orderCode = String(rawCode || '').trim().toUpperCase();
+    const lookupCode = String(rawCode || '').trim().toUpperCase();
     const cleanPhone = normalizeIndianPhone(rawPhone);
 
-    if (!/^PG-[A-Z0-9]{4,12}$/.test(orderCode)) {
-      return res.status(400).json({ error: 'Please enter a valid Order Code (e.g. PG-1A2B3C).' });
+    if (!/^[A-Z0-9-]{4,40}$/.test(lookupCode)) {
+      return res.status(400).json({ error: 'Please enter your Order Number (e.g. PG-1A2B3C) or Tracking Number.' });
     }
     if (!cleanPhone) {
       return res.status(400).json({ error: 'Please enter the 10-digit mobile number used at checkout.' });
@@ -206,19 +166,32 @@ export default async function handler(req, res) {
 
     try {
       const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-      const { data: order, error } = await supabase
+      const trackFields = 'order_code, customer_name, city, pincode, items, subtotal, shipping_cost, combo_savings, total_amount, payment_method, payment_status, order_status, courier, tracking_number, tracking_url, created_at, shipped_at, delivered_at';
+
+      let { data: order, error } = await supabase
         .from('ecom_orders')
-        .select('order_code, customer_name, city, pincode, items, subtotal, shipping_cost, combo_savings, total_amount, payment_method, payment_status, order_status, courier, tracking_number, tracking_url, created_at, shipped_at, delivered_at')
-        .eq('order_code', orderCode)
+        .select(trackFields)
+        .eq('order_code', lookupCode)
         .eq('customer_phone', cleanPhone)
         .maybeSingle();
+
+      if (!error && !order) {
+        const awbLookup = await supabase
+          .from('ecom_orders')
+          .select(trackFields)
+          .ilike('tracking_number', lookupCode)
+          .eq('customer_phone', cleanPhone)
+          .maybeSingle();
+        order = awbLookup.data;
+        error = awbLookup.error;
+      }
 
       if (error) {
         console.error('❌ Tracking lookup error:', error.message);
         return res.status(500).json({ error: 'Could not look up order right now.' });
       }
       if (!order) {
-        return res.status(404).json({ error: 'No stationery order found matching that Order Code and Mobile Number.' });
+        return res.status(404).json({ error: 'No stationery order found matching that number and mobile number.' });
       }
 
       const maskedCourier = resolveMaskedCourier(order.courier);
@@ -265,96 +238,6 @@ export default async function handler(req, res) {
 
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed.' });
-  }
-
-  // ── 2. Private Owner Order Panel Actions ─────────────────────────────────────
-  const action = String(req.body?.action || '').trim();
-  if (action === 'admin-list') {
-    if (!checkAdminAuth(req, res)) return;
-    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-      return res.status(500).json({ error: 'Order database is not configured yet.' });
-    }
-    try {
-      const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-      const { data, error } = await supabase
-        .from('ecom_orders')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(100);
-      if (error) {
-        return res.status(500).json({ error: 'Could not load orders.' });
-      }
-      return res.status(200).json({ success: true, orders: data || [] });
-    } catch (err) {
-      return res.status(500).json({ error: 'Failed to load orders.' });
-    }
-  }
-
-  if (action === 'admin-update') {
-    if (!checkAdminAuth(req, res)) return;
-    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-      return res.status(500).json({ error: 'Order database is not configured yet.' });
-    }
-    try {
-      const { ecomOrderId, orderStatus, courier, trackingNumber, trackingUrl, notifyCustomer } = req.body || {};
-      const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-      if (!ecomOrderId || !uuidRe.test(String(ecomOrderId))) {
-        return res.status(400).json({ error: 'Invalid ecomOrderId.' });
-      }
-      if (!ALLOWED_ECOM_STATUSES.has(String(orderStatus || ''))) {
-        return res.status(400).json({ error: 'Invalid orderStatus.' });
-      }
-
-      const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-      const { data: existing, error: findErr } = await supabase
-        .from('ecom_orders')
-        .select('*')
-        .eq('id', ecomOrderId)
-        .maybeSingle();
-
-      if (findErr || !existing) {
-        return res.status(404).json({ error: 'Order not found.' });
-      }
-
-      const nowIso = new Date().toISOString();
-      const patch = {
-        order_status: String(orderStatus),
-        courier: courier !== undefined ? (String(courier).trim().slice(0, 80) || null) : existing.courier,
-        tracking_number: trackingNumber !== undefined ? (String(trackingNumber).trim().slice(0, 80) || null) : existing.tracking_number,
-        tracking_url: trackingUrl !== undefined ? (String(trackingUrl).trim().slice(0, 500) || null) : existing.tracking_url,
-        updated_at: nowIso,
-      };
-      if (orderStatus === 'shipped' && !existing.shipped_at) {
-        patch.shipped_at = nowIso;
-      }
-      if (orderStatus === 'delivered' && !existing.delivered_at) {
-        patch.delivered_at = nowIso;
-      }
-
-      const { data: updated, error: updErr } = await supabase
-        .from('ecom_orders')
-        .update(patch)
-        .eq('id', ecomOrderId)
-        .select('*')
-        .single();
-
-      if (updErr) {
-        return res.status(500).json({ error: 'Failed to update order.' });
-      }
-
-      let emailed = false;
-      if (notifyCustomer) {
-        try {
-          emailed = await sendStationeryStatusEmail(updated);
-        } catch (mailErr) {
-          console.warn('⚠️ Stationery status email failed:', mailErr.message);
-        }
-      }
-
-      return res.status(200).json({ success: true, order: updated, emailed });
-    } catch (err) {
-      return res.status(500).json({ error: 'Internal server error' });
-    }
   }
 
   try {
@@ -425,12 +308,20 @@ export default async function handler(req, res) {
         payment_status: 'pending',
         order_status: method === 'COD' ? 'pending_verification' : 'awaiting_payment',
       })
-      .select('id, order_code, subtotal, shipping_cost, combo_savings, total_amount, payment_method, payment_status, order_status')
+      .select('*')
       .single();
 
     if (insertErr) {
       console.error('❌ ecom_orders insert failed:', insertErr.message);
       return res.status(500).json({ error: 'Could not save order. Please try again.' });
+    }
+
+    if (method === 'COD' && cleanEmail) {
+      try {
+        await sendStationeryOrderConfirmedEmail(inserted);
+      } catch (mailErr) {
+        console.warn('⚠️ E-Com COD confirmation email failed:', mailErr.message);
+      }
     }
 
     return res.status(200).json({

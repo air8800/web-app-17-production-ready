@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
+import { sendStationeryOrderConfirmedEmail } from './ecom-order.js';
 
 function constantTimeEquals(a, b) {
   const hashA = crypto.createHash('sha256').update(String(a)).digest();
@@ -121,24 +122,49 @@ export default async function handler(req, res) {
       }
     }
 
+    const pgMode = orderPayload?.paymentDetails?.[0]?.paymentMode || null;
     const updates = {
       payment_status: isSuccess ? 'paid' : 'failed',
       payment_method: isEcom ? 'UPI' : 'PhonePe',
       phonepe_txn_id: phonePeOrderId || existing.phonepe_txn_id || null,
       updated_at: new Date().toISOString(),
+      ...(pgMode ? { pg_payment_mode: pgMode } : {}),
     };
     if (isEcom && isSuccess) {
       updates.order_status = 'confirmed';
     }
 
-    const { error: updateError } = await supabase
+    let query = supabase
       .from(tableName)
       .update(updates)
       .eq('id', existing.id);
 
+    if (isSuccess) {
+      query = query.neq('payment_status', 'paid');
+    }
+
+    let { data: updatedRow, error: updateError } = await query.select('*').maybeSingle();
+
+    if (updateError && /pg_payment_mode/i.test(updateError.message || '')) {
+      const { pg_payment_mode: _pm, ...legacyUpdates } = updates;
+      let retryQuery = supabase.from(tableName).update(legacyUpdates).eq('id', existing.id);
+      if (isSuccess) retryQuery = retryQuery.neq('payment_status', 'paid');
+      const retry = await retryQuery.select('*').maybeSingle();
+      updatedRow = retry.data;
+      updateError = retry.error;
+    }
+
     if (updateError) {
       console.error('❌ Webhook DB update error:', updateError.message);
       return res.status(500).json({ error: 'Database update failed' });
+    }
+
+    if (isEcom && isSuccess && updatedRow) {
+      try {
+        await sendStationeryOrderConfirmedEmail(updatedRow);
+      } catch (mailErr) {
+        console.warn('⚠️ E-Com webhook confirmation email failed:', mailErr.message);
+      }
     }
 
     console.log(`✅ ${tableName} ${existing.id} (${merchantOrderId}) → ${isSuccess ? 'PAID' : 'FAILED'}`);

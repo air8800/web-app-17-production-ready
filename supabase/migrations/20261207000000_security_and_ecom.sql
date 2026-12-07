@@ -3,6 +3,24 @@
   Safe to run multiple times (IF NOT EXISTS / conditional checks).
 */
 
+-- ── 0. Ensure required PhonePe & print columns exist on print_jobs ─────────────
+ALTER TABLE print_jobs
+  ADD COLUMN IF NOT EXISTS payment_method text DEFAULT 'PhonePe',
+  ADD COLUMN IF NOT EXISTS phonepe_txn_id text,
+  ADD COLUMN IF NOT EXISTS phonepe_merchant_txn_id text,
+  ADD COLUMN IF NOT EXISTS pages_per_sheet integer DEFAULT 1,
+  ADD COLUMN IF NOT EXISTS order_identification text DEFAULT 'ON_PAGE',
+  ADD COLUMN IF NOT EXISTS shop_order_number text,
+  ADD COLUMN IF NOT EXISTS shop_cost numeric(10, 2),
+  ADD COLUMN IF NOT EXISTS platform_fee numeric(10, 2),
+  ADD COLUMN IF NOT EXISTS pg_payment_mode text,
+  ADD COLUMN IF NOT EXISTS pg_fee numeric(10, 2) DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS actual_received numeric(10, 2),
+  ADD COLUMN IF NOT EXISTS updated_at timestamptz DEFAULT now();
+
+CREATE INDEX IF NOT EXISTS idx_print_jobs_phonepe_merchant_txn_id
+  ON print_jobs(phonepe_merchant_txn_id);
+
 -- ── 1. Lock down shop_order_counters from direct anon manipulation ───────────
 DO $$
 BEGIN
@@ -52,6 +70,9 @@ CREATE TABLE IF NOT EXISTS ecom_orders (
   tracking_number text,
   courier text,
   tracking_url text,
+  pg_payment_mode text,
+  pg_fee numeric(10, 2) DEFAULT 0,
+  actual_received numeric(10, 2),
   shipped_at timestamptz,
   delivered_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -59,13 +80,32 @@ CREATE TABLE IF NOT EXISTS ecom_orders (
 );
 
 ALTER TABLE ecom_orders ADD COLUMN IF NOT EXISTS tracking_url text;
+ALTER TABLE ecom_orders ADD COLUMN IF NOT EXISTS pg_payment_mode text;
+ALTER TABLE ecom_orders ADD COLUMN IF NOT EXISTS pg_fee numeric(10, 2) DEFAULT 0;
+ALTER TABLE ecom_orders ADD COLUMN IF NOT EXISTS actual_received numeric(10, 2);
 ALTER TABLE ecom_orders ADD COLUMN IF NOT EXISTS shipped_at timestamptz;
 ALTER TABLE ecom_orders ADD COLUMN IF NOT EXISTS delivered_at timestamptz;
 
 CREATE INDEX IF NOT EXISTS idx_ecom_orders_created_at ON ecom_orders(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_ecom_orders_phonepe_merchant_txn_id ON ecom_orders(phonepe_merchant_txn_id);
 CREATE INDEX IF NOT EXISTS idx_ecom_orders_print_job_id ON ecom_orders(print_job_id);
+CREATE INDEX IF NOT EXISTS idx_ecom_orders_tracking_number ON ecom_orders(tracking_number);
 
 -- Strictly server-managed via service_role (no anon reads of PII or wholesale costs)
 ALTER TABLE ecom_orders ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE ecom_orders FROM anon, authenticated;
+
+-- ── 4. PhonePe Bank Settlement Reconciliation Log (For Supabase Tracker) ───
+CREATE TABLE IF NOT EXISTS phonepe_settlements (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  settlement_date date NOT NULL DEFAULT CURRENT_DATE,
+  utr_number text,
+  gross_amount numeric(10, 2) NOT NULL DEFAULT 0,
+  pg_fee_deducted numeric(10, 2) NOT NULL DEFAULT 0,
+  net_received_bank numeric(10, 2) NOT NULL DEFAULT 0,
+  notes text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE phonepe_settlements ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE phonepe_settlements FROM anon, authenticated;

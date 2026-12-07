@@ -194,6 +194,8 @@ export default async function handler(req, res) {
     const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
     let amount = 0;
+    let computedShopCost = null;
+    let computedPlatformFee = null;
     let merchantOrderId = '';
     let redirectUrlAfterPay = '';
     let prefillPhone = null;
@@ -275,6 +277,8 @@ export default async function handler(req, res) {
           orderIdentification: job.order_identification || 'ON_PAGE',
         });
         if (!computed.error && computed.cost > 0) {
+          computedShopCost = computed.shopCost;
+          computedPlatformFee = computed.platformBuffer;
           if (Math.abs(computed.cost - amount) > 0.01) {
             console.warn('⚠️ Reconciled client-submitted total_cost with server price:', {
               jobId,
@@ -386,14 +390,22 @@ export default async function handler(req, res) {
         return res.status(500).json({ error: 'Could not initialize payment session' });
       }
     } else {
-      const { error: updateErr } = await supabase
+      const jobPatch = {
+        phonepe_merchant_txn_id: merchantOrderId,
+        payment_method: 'PhonePe',
+        updated_at: new Date().toISOString(),
+        ...(computedShopCost != null ? { shop_cost: computedShopCost, platform_fee: computedPlatformFee } : {}),
+      };
+      let { error: updateErr } = await supabase
         .from('print_jobs')
-        .update({
-          phonepe_merchant_txn_id: merchantOrderId,
-          payment_method: 'PhonePe',
-          updated_at: new Date().toISOString(),
-        })
+        .update(jobPatch)
         .eq('id', jobId);
+
+      if (updateErr && /shop_cost|platform_fee/i.test(updateErr.message || '')) {
+        const { shop_cost: _sc, platform_fee: _pf, ...legacyPatch } = jobPatch;
+        const retry = await supabase.from('print_jobs').update(legacyPatch).eq('id', jobId);
+        updateErr = retry.error;
+      }
 
       if (updateErr) {
         console.error('❌ Failed to save merchant txn on print_jobs:', updateErr.message);

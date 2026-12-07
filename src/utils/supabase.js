@@ -448,6 +448,8 @@ export const submitPrintJob = async (jobData) => {
       customer_email: jobData.customer_email,
       customer_phone: jobData.customer_phone,
       total_cost: jobData.total_cost,
+      ...(jobData.shop_cost != null ? { shop_cost: jobData.shop_cost } : {}),
+      ...(jobData.platform_fee != null ? { platform_fee: jobData.platform_fee } : {}),
       payment_status: jobData.payment_status || 'pending',
       payment_method: jobData.payment_method || 'PhonePe',
       job_status: 'pending',
@@ -459,13 +461,18 @@ export const submitPrintJob = async (jobData) => {
       has_edits: jobData.has_edits || false
     }
 
-    
-
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('print_jobs')
       .insert(insertData)
       .select()
       .single()
+
+    if (error && /shop_cost|platform_fee/i.test(error.message || '')) {
+      const { shop_cost: _sc, platform_fee: _pf, ...legacyInsert } = insertData
+      const retry = await supabase.from('print_jobs').insert(legacyInsert).select().single()
+      data = retry.data
+      error = retry.error
+    }
 
     if (error) {
       console.error('❌ Job submission error:', error)
@@ -591,7 +598,7 @@ export const updatePrintJob = async (jobId, updates) => {
       throw new Error('Job ID is required')
     }
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('print_jobs')
       .update({
         ...updates,
@@ -600,6 +607,18 @@ export const updatePrintJob = async (jobId, updates) => {
       .eq('id', jobId)
       .select()
       .single()
+
+    if (error && /shop_cost|platform_fee/i.test(error.message || '')) {
+      const { shop_cost: _sc, platform_fee: _pf, ...legacyUpdates } = updates
+      const retry = await supabase
+        .from('print_jobs')
+        .update({ ...legacyUpdates, updated_at: new Date().toISOString() })
+        .eq('id', jobId)
+        .select()
+        .single()
+      data = retry.data
+      error = retry.error
+    }
 
     if (error) {
       console.error('❌ Job update error:', error)

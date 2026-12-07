@@ -31,7 +31,6 @@ import NotFoundPage from './pages/NotFoundPage'
 import RefundPolicyPage from './pages/RefundPolicyPage'
 import DesktopAuthCallbackPage from './pages/DesktopAuthCallbackPage'
 import TrackOrderPage from './pages/TrackOrderPage'
-import AdminEcomPage from './pages/AdminEcomPage'
 import InstallPrompt from './components/InstallPrompt'
 
 function App() {
@@ -69,7 +68,6 @@ function App() {
           <Route path="/faq" element={<FAQPage />} />
           <Route path="/refund-policy" element={<RefundPolicyPage />} />
           <Route path="/track" element={<TrackOrderPage />} />
-          <Route path="/admin/stationery" element={<AdminEcomPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Router>

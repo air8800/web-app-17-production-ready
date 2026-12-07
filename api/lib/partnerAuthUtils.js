@@ -10,6 +10,10 @@ const MAX_ATTEMPTS = 5;
 function getOtpSecret() {
   const configured = process.env.PARTNER_OTP_SECRET || process.env.WEBHOOK_SECRET;
   if (configured) return configured;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (serviceKey) {
+    return crypto.createHmac('sha256', serviceKey).update('printget-partner-otp-key').digest('hex');
+  }
   if (process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production') {
     throw new Error('PARTNER_OTP_SECRET is not configured');
   }

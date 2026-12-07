@@ -1545,6 +1545,8 @@ const OrderPage = () => {
           customer_email: orderData.customerEmail || null,
           customer_phone: orderData.customerPhone || null,
           total_cost: costInfo.cost,
+          shop_cost: costInfo.shopCost ?? costInfo.cost,
+          platform_fee: costInfo.platformBuffer ?? 0,
           selected_pages: orderData.selectedPages,
           total_pages: pdfPageCount,
           order_identification: orderData.orderIdentification,
@@ -1614,6 +1616,8 @@ const OrderPage = () => {
         customer_email: orderData.customerEmail || null,
         customer_phone: orderData.customerPhone || null,
         total_cost: costInfo.cost,
+        shop_cost: costInfo.shopCost ?? costInfo.cost,
+        platform_fee: costInfo.platformBuffer ?? 0,
         selected_pages: orderData.selectedPages,
         total_pages: pdfPageCount,
         order_identification: orderData.orderIdentification,
@@ -1780,6 +1784,8 @@ const OrderPage = () => {
         customer_email: orderData.customerEmail || null,
         customer_phone: orderData.customerPhone || null,
         total_cost: costInfo.cost,
+        shop_cost: costInfo.shopCost ?? costInfo.cost,
+        platform_fee: costInfo.platformBuffer ?? 0,
         selected_pages: orderData.selectedPages,
         total_pages: pdfPageCount
       }

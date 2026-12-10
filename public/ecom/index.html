@@ -38,9 +38,13 @@
         </div>
       </div>
 
-      <div class="nav-right" style="display:flex;align-items:center;gap:8px;">
-        <a href="/track" target="_top" class="nav-bag-trigger" style="text-decoration:none;">
-          <span>Track</span>
+      <div class="nav-right">
+        <a href="/track" target="_top" class="nav-bag-trigger nav-track-trigger" style="text-decoration:none;">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="3"/>
+            <path d="M7 9h10M7 13h6"/>
+          </svg>
+          <span class="bag-label">Track</span>
         </a>
         <button class="nav-bag-trigger" id="openBagBtn" aria-label="Open Bag">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -58,28 +62,58 @@
     <nav class="primary-category-nav" aria-label="Store Categories">
       <div class="primary-category-grid">
         <button class="primary-cat-btn active" data-category="combos" id="catBtnCombos" onclick="switchCategory('combos')">
-          <span class="cat-btn-icon">🎁</span>
+          <span class="cat-btn-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="8" width="18" height="13" rx="2.5"/>
+              <path d="M12 8v13"/>
+              <path d="M3 13h18"/>
+              <path d="M12 8c-1.8 0-4.5-.8-4.5-2.8 0-1.3 1.1-2.2 2.3-2.2 1.5 0 2.2 1.8 2.2 5Z"/>
+              <path d="M12 8c1.8 0 4.5-.8 4.5-2.8 0-1.3-1.1-2.2-2.3-2.2-1.5 0-2.2 1.8-2.2 5Z"/>
+            </svg>
+          </span>
           <div class="cat-btn-text">
             <span class="cat-title">Make Your Combo</span>
             <span class="cat-badge">2+ Pack • 5–15% OFF</span>
           </div>
         </button>
         <button class="primary-cat-btn" data-category="diaries" id="catBtnDiaries" onclick="switchCategory('diaries')">
-          <span class="cat-btn-icon">📔</span>
+          <span class="cat-btn-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7.5A2.5 2.5 0 0 1 5 19.5Z"/>
+              <path d="M9 2v16"/>
+              <path d="M5 17.5h15"/>
+              <path d="M12.5 7h4"/>
+              <path d="M12.5 10.5h3"/>
+            </svg>
+          </span>
           <div class="cat-btn-text">
             <span class="cat-title">Diaries &amp; Planners</span>
             <span class="cat-badge">7 Curated Items</span>
           </div>
         </button>
         <button class="primary-cat-btn" data-category="sticky-notes" id="catBtnSticky" onclick="switchCategory('sticky-notes')">
-          <span class="cat-btn-icon">📌</span>
+          <span class="cat-btn-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15.5 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9l5-5V5.5A2.5 2.5 0 0 0 17.5 3Z"/>
+              <path d="M14 21v-4a1.5 1.5 0 0 1 1.5-1.5H20"/>
+              <path d="M8 8.5h8"/>
+              <path d="M8 12.5h5"/>
+            </svg>
+          </span>
           <div class="cat-btn-text">
             <span class="cat-title">Sticky Notes &amp; Tabs</span>
             <span class="cat-badge">7 Curated Items</span>
           </div>
         </button>
         <button class="primary-cat-btn" data-category="highlighters-stickers" id="catBtnHighlightsStickers" onclick="switchCategory('highlighters-stickers')">
-          <span class="cat-btn-icon">🖍️</span>
+          <span class="cat-btn-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m9 11-5.5 5.5v3h3L12 14"/>
+              <path d="m14.5 5.5 4 4-6.5 6.5-4-4Z"/>
+              <path d="m16.5 3.5 4 4"/>
+              <path d="M19 16v3M17.5 17.5h3"/>
+            </svg>
+          </span>
           <div class="cat-btn-text">
             <span class="cat-title">Highlighters &amp; Stickers</span>
             <span class="cat-badge">9 Curated Items</span>
@@ -204,7 +238,7 @@
           <!-- Product Details Content Column -->
           <div class="pdp-content-padding">
             <div class="pdp-kicker-row">
-              <span class="pdp-cat-pill" id="pdpCatPill">📔 DIARIES &amp; PLANNERS</span>
+              <span class="pdp-cat-pill" id="pdpCatPill">DIARIES &amp; PLANNERS</span>
               <span class="pdp-stock-pill">● In Stock</span>
             </div>
 

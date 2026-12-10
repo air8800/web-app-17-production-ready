@@ -1645,6 +1645,16 @@ function expandToProductPdp(productId) {
   setTimeout(() => openPdp(productId), 40);
 }
 
+const BAG_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>';
+const ARROW_RIGHT_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
+const NORMAL_TICK_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>';
+const CAT_ICON_SVG = {
+  combos: '<svg class="shelf-head-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="13" rx="2.5"/><path d="M12 8v13"/><path d="M3 13h18"/><path d="M12 8c-1.8 0-4.5-.8-4.5-2.8 0-1.3 1.1-2.2 2.3-2.2 1.5 0 2.2 1.8 2.2 5Z"/><path d="M12 8c1.8 0 4.5-.8 4.5-2.8 0-1.3-1.1-2.2-2.3-2.2-1.5 0-2.2 1.8-2.2 5Z"/></svg>',
+  diaries: '<svg class="shelf-head-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H7.5A2.5 2.5 0 0 1 5 19.5Z"/><path d="M9 2v16"/><path d="M5 17.5h15"/></svg>',
+  'sticky-notes': '<svg class="shelf-head-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h9l5-5V5.5A2.5 2.5 0 0 0 17.5 3Z"/><path d="M14 21v-4a1.5 1.5 0 0 1 1.5-1.5H20"/></svg>',
+  'highlighters-stickers': '<svg class="shelf-head-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 11-5.5 5.5v3h3L12 14"/><path d="m14.5 5.5 4 4-6.5 6.5-4-4Z"/><path d="M19 16v3M17.5 17.5h3"/></svg>'
+};
+
 function renderComboWorkbenchHtml(compact = false) {
   const { picked, origTotal, hikeDrop, tierDiscount, discountPct, savings, nextDiscountPct, netTotal } = getComboPricing();
   const displaySlots = Math.max(2, picked.length + 1);
@@ -1653,33 +1663,62 @@ function renderComboWorkbenchHtml(compact = false) {
     if (prod) {
       return `
         <div class="combo-slot-pill filled">
-          <button type="button" class="combo-slot-remove" onclick="toggleComboPick('${prod.id}')" aria-label="Remove ${escAttr(prod.title)}">✕</button>
+          <button type="button" class="combo-slot-remove" onclick="toggleComboPick('${prod.id}')" aria-label="Remove ${escAttr(prod.title)}">
+            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
           <img src="${prod.realImage}" alt="${escAttr(prod.title)}">
           <span class="combo-slot-label">${escHtml(prod.title)}</span>
         </div>
       `;
     }
-    const slotHint = i === 0 ? 'Pick 1st' : (i === 1 ? 'Pick 2nd' : '+ Add More');
+    const slotHint = i === 0 ? 'Pick 1st Item' : (i === 1 ? 'Pick 2nd Item' : 'Add Another');
+    const emptyAction = compact
+      ? `onclick="expandWithCategory('combos')"`
+      : `onclick="document.querySelector('.combo-rail-section')?.scrollIntoView({behavior:'smooth'})"`;
     return `
-      <div class="combo-slot-pill">
-        <span style="font-size:0.95rem; opacity:0.45;">＋</span>
+      <button type="button" class="combo-slot-pill combo-slot-empty" ${emptyAction}>
+        <span class="combo-slot-plus" aria-hidden="true">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </span>
         <span class="combo-slot-label">${slotHint}</span>
-      </div>
+      </button>
     `;
   }).join('');
 
   const ready = picked.length >= 2;
   const readyLabel = hikeDrop > 0
-    ? `Hero ₹${hikeDrop} Drop${picked.length >= 3 ? ` + ${discountPct}% OFF` : (tierDiscount > 0 ? ' + 5% OFF' : '')} (Save ₹${savings})`
-    : `Flat ${discountPct}% OFF (Save ₹${savings})`;
+    ? `Hero ₹${hikeDrop} Drop${picked.length >= 3 ? ` + ${discountPct}% OFF` : (tierDiscount > 0 ? ' + 5% OFF' : '')}`
+    : `Flat ${discountPct}% OFF`;
   const oneMoreHint = hikeDrop > 0 && picked.length === 2
-    ? `Add 1 more to stack +10% OFF on top of Hero Drop!`
-    : (picked.length < 4 ? `Add 1 more to unlock Flat ${nextDiscountPct}% OFF${hikeDrop > 0 ? ' + Hero Drop' : ''}!` : `Max ${hikeDrop > 0 ? `Hero ₹${hikeDrop} Drop + ` : ''}15% OFF active across ${picked.length} items!`);
-  const priceLine = picked.length === 0
-    ? `Pick 2+ items — Hero ₹100 Drops in 2-Combo, + 10%/15% OFF on 3+/4+!`
+    ? `Add 1 more for +10% OFF on top of Hero Drop`
+    : (picked.length < 4 ? `Add 1 more to unlock ${nextDiscountPct}% OFF` : `Max ${hikeDrop > 0 ? `Hero ₹${hikeDrop} Drop + ` : ''}15% OFF active`);
+  const summaryMetaHtml = picked.length === 0
+    ? `
+      <div class="combo-summary-info">
+        <div class="combo-price-headline">Pick 2+ items to build your pack</div>
+        <div class="combo-upsell-hint">Hero ₹100 drop in 2-item combos &bull; Extra 10%–15% OFF on 3–4 items</div>
+      </div>
+    `
     : ready
-      ? `<strong style="color:#161513;font-size:0.92rem;">₹${netTotal}</strong> <span style="text-decoration:line-through;color:#8E8A83;font-size:0.72rem;">₹${origTotal}</span> <span style="color:#146C43;font-weight:700;font-size:0.7rem;">• ${readyLabel}</span><br><span style="font-size:0.64rem;color:#9C6B30;font-weight:600;">${oneMoreHint}</span>`
-      : `₹${origTotal} (1/2 picked — add 1 more ${picked[0].comboHike ? 'to drop ₹100 Hero hike!' : 'for Combo savings!'})`;
+      ? `
+        <div class="combo-summary-info">
+          <div class="combo-price-row">
+            <strong class="combo-price-now">₹${netTotal}</strong>
+            <span class="combo-price-orig">₹${origTotal}</span>
+            <span class="combo-save-pill">Save ₹${savings} &bull; ${readyLabel}</span>
+          </div>
+          <div class="combo-upsell-hint">${oneMoreHint}</div>
+        </div>
+      `
+      : `
+        <div class="combo-summary-info">
+          <div class="combo-price-row">
+            <strong class="combo-price-now">₹${origTotal}</strong>
+            <span class="combo-save-pill neutral">1/2 Picked</span>
+          </div>
+          <div class="combo-upsell-hint">Add 1 more item ${picked[0].comboHike ? 'for ₹100 Hero drop + combo savings' : 'to unlock combo discount'}</div>
+        </div>
+      `;
 
   return `
     <div class="${compact ? 'inline-combo-card-wrap' : 'combo-workbench-card'}">
@@ -1687,9 +1726,9 @@ function renderComboWorkbenchHtml(compact = false) {
         ${slotEls}
       </div>
       <div class="combo-summary-bar">
-        <div style="font-size:0.74rem; line-height:1.35; color:#5A5650;">${priceLine}</div>
+        ${summaryMetaHtml}
         <button type="button" class="combo-add-cta" ${ready ? '' : 'disabled'} onclick="addCustomComboToBag(true)">
-          ${ready ? `Add ${picked.length}-Item Combo ₹${netTotal}` : `Pick ${picked.length}/2+`}
+          ${ready ? `Add ${picked.length}-Item Combo &bull; ₹${netTotal}` : `Pick ${picked.length}/2 Items`}
         </button>
       </div>
     </div>
@@ -1745,9 +1784,9 @@ function renderInlineShelves() {
 
   const bagCount = state.cart.reduce((s, i) => s + i.qty, 0);
   const shelves = [
-    { cat: 'diaries', title: '📔 Diaries & Planners', count: 7 },
-    { cat: 'sticky-notes', title: '📌 Sticky Notes & Tabs', count: 7 },
-    { cat: 'highlighters-stickers', title: '🖍️ Highlighters & Stickers', count: 9 }
+    { cat: 'diaries', plainTitle: 'Diaries & Planners', title: `${CAT_ICON_SVG.diaries}<span>Diaries &amp; Planners</span>`, count: 7 },
+    { cat: 'sticky-notes', plainTitle: 'Sticky Notes & Tabs', title: `${CAT_ICON_SVG['sticky-notes']}<span>Sticky Notes &amp; Tabs</span>`, count: 7 },
+    { cat: 'highlighters-stickers', plainTitle: 'Highlighters & Stickers', title: `${CAT_ICON_SVG['highlighters-stickers']}<span>Highlighters &amp; Stickers</span>`, count: 9 }
   ];
 
   const shelvesHtml = shelves.map(sh => {
@@ -1758,7 +1797,7 @@ function renderInlineShelves() {
           <h3 class="inline-shelf-title">${sh.title}</h3>
           <button type="button" class="inline-shelf-seeall" onclick="expandWithCategory('${sh.cat}')">See all ${sh.count} &rarr;</button>
         </div>
-        <div class="inline-shelf-track" aria-label="${escAttr(sh.title)}">
+        <div class="inline-shelf-track" aria-label="${escAttr(sh.plainTitle)}">
           ${items.map((item, idx) => `
             <div class="inline-card" onclick="expandToProductPdp('${item.id}')">
               <div class="inline-card-img-wrap">
@@ -1790,19 +1829,22 @@ function renderInlineShelves() {
       <div class="inline-brand-pill">
         <div>
           <div class="inline-brand-title">Print<span class="inline-brand-accent">Get</span> Stationery</div>
-          <div class="inline-sub-kicker">SWIPE HORIZONTALLY &bull; TAP ANY ITEM TO EXPAND</div>
+          <div class="inline-sub-kicker">Swipe horizontally &bull; Tap item to view</div>
         </div>
       </div>
       <div class="inline-top-actions">
-        <button type="button" class="inline-bag-btn" onclick="openBagDrawer()">🛍 Bag (${bagCount})</button>
+        <button type="button" class="inline-bag-btn" onclick="openBagDrawer()">${BAG_ICON_SVG}<span>Bag (${bagCount})</span></button>
         <button type="button" class="inline-expand-btn" onclick="expandWithCategory('${state.activeCategory || 'combos'}')">Full Store &#8599;</button>
       </div>
     </div>
 
     <div class="inline-shelf-block">
       <div class="inline-shelf-head">
-        <h3 class="inline-shelf-title">🎁 Make Your Own Combo (2+ Items • 5–15% OFF)</h3>
-        <button type="button" class="inline-shelf-seeall" onclick="expandWithCategory('combos')">Combo Builder &rarr;</button>
+        <div class="inline-shelf-title-group">
+          <h3 class="inline-shelf-title">${CAT_ICON_SVG.combos}<span>Make Your Own Combo</span></h3>
+          <span class="inline-combo-off-pill">2+ Items &bull; 5–15% OFF</span>
+        </div>
+        <button type="button" class="inline-shelf-seeall" onclick="expandWithCategory('combos')">Builder &rarr;</button>
       </div>
       ${renderComboWorkbenchHtml(true)}
     </div>
@@ -1810,10 +1852,6 @@ function renderInlineShelves() {
     ${shelvesHtml}
   `;
 }
-
-const BAG_ICON_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>';
-const ARROW_RIGHT_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>';
-const NORMAL_TICK_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>';
 
 function getProductReviews(item) {
   if (!item) return [];
@@ -2703,11 +2741,11 @@ function openPdp(productId) {
   const catPill = document.getElementById('pdpCatPill');
   if (catPill) {
     if (item.category === 'diaries') {
-      catPill.textContent = '📔 DIARIES & PLANNERS';
+      catPill.textContent = 'DIARIES & PLANNERS';
     } else if (item.category === 'sticky-notes') {
-      catPill.textContent = '📌 STICKY NOTES & TABS';
+      catPill.textContent = 'STICKY NOTES & TABS';
     } else {
-      catPill.textContent = '🖍️ HIGHLIGHTERS & STICKERS';
+      catPill.textContent = 'HIGHLIGHTERS & STICKERS';
     }
   }
 

@@ -7,9 +7,9 @@ import usePDFStore from '../stores/pdfStore'
 import PDFPageSelector from '../components/PDFPageSelector'
 import Dropdown from '../components/Dropdown'
 import { PDFDocument } from 'pdf-lib'
-import { CreditCard as Edit, FileText, Image as ImageIcon, Info, Clock, CircleDot, Maximize2, Home, ChevronRight, Copy, Layers, BookOpen, Square, Grid2x2, FlipHorizontal2, MoreHorizontal, Columns2, ArrowLeftRight, X, AlertTriangle, Zap, ShieldCheck, Printer, ShoppingCart, Loader, MapPin, Phone, HandCoins } from 'lucide-react'
+import { CreditCard as Edit, FileText, Image as ImageIcon, Info, Clock, CircleDot, Maximize2, Home, ChevronRight, Copy, Layers, BookOpen, Square, Grid2x2, FlipHorizontal2, MoreHorizontal, Columns2, ArrowLeftRight, X, AlertTriangle, Zap, ShieldCheck, Printer, ShoppingCart, Loader, MapPin, Phone, HandCoins, MessageCircle, CheckCircle2 } from 'lucide-react'
 import { PAGE_SIZES, DEFAULT_PAGE_SIZE, getPageSize } from '../utils/pageSizes'
-import { getTodayDayName, getTodayHours, isShopAvailable } from '../utils/shop'
+import { getTodayDayName, getTodayHours, isShopAvailable, buildShopWhatsAppUrl } from '../utils/shop'
 import { normalizePdfToA4 } from '../utils/pdf/normalizeToA4'
 
 const ImageEditor = lazy(() => import('../components/ImageEditor'))
@@ -190,7 +190,29 @@ const OrderPage = () => {
   // Limits and Warning states
   const MAX_FILE_SIZE = 50 * 1024 * 1024 // 50MB
   const MAX_IMAGES = 30
-  const [sizeWarning, setSizeWarning] = useState({ show: false, type: null }) // type: 'size' or 'count'
+  const [sizeWarning, setSizeWarning] = useState({ show: false, type: null, fileName: null, fileSizeMB: null }) // type: 'size' or 'count'
+
+  const triggerOversizedFileWarning = useCallback((fileName, totalBytes) => {
+    const sizeMB = Number.isFinite(totalBytes) ? (totalBytes / (1024 * 1024)).toFixed(1) : null
+    setSizeWarning({
+      show: true,
+      type: 'size',
+      fileName: fileName || null,
+      fileSizeMB: sizeMB,
+    })
+  }, [])
+
+  const shopWhatsAppGeneralUrl = buildShopWhatsAppUrl(
+    shop,
+    `Hi ${shop?.name || 'there'}, I want to print a file that is over 50 MB. Sending it here on WhatsApp so I can place and track my print order.`
+  )
+
+  const shopWhatsAppOversizedUrl = buildShopWhatsAppUrl(
+    shop,
+    sizeWarning.fileName
+      ? `Hi ${shop?.name || 'there'}, I want to print "${sizeWarning.fileName}" (${sizeWarning.fileSizeMB} MB), which is over the 50 MB web upload limit. Sending it here on WhatsApp so I can place and track my print order.`
+      : `Hi ${shop?.name || 'there'}, I want to print a file that is over 50 MB. Sending it here on WhatsApp so I can place and track my print order.`
+  )
 
   // Warm PhonePe OAuth while user is on order page with online payment selected
   useEffect(() => {
@@ -318,6 +340,12 @@ const OrderPage = () => {
 
         // CRITICAL: Use the finalPDF from PDFEditor (vector-based export, no rasterization!)
         if (event.detail.finalPDF) {
+          if (event.detail.finalPDF.size > MAX_FILE_SIZE) {
+            setIsGeneratingPDF(false)
+            handleRemoveFile()
+            triggerOversizedFileWarning(event.detail.finalPDF.name || orderData.filename, event.detail.finalPDF.size)
+            return
+          }
           setReadyPDFBlob(event.detail.finalPDF)
           setIsGeneratingPDF(false)
 
@@ -707,11 +735,12 @@ const OrderPage = () => {
     // CHECK LIMITS
     const totalSize = fileList.reduce((sum, f) => sum + f.size, 0)
     if (totalSize > MAX_FILE_SIZE) {
-      setSizeWarning({ show: true, type: 'size' })
+      const displayName = fileList.length > 1 ? `${fileList.length} files` : firstFile.name
+      triggerOversizedFileWarning(displayName, totalSize)
       return
     }
     if (fileList.length > MAX_IMAGES && isImageFile) {
-      setSizeWarning({ show: true, type: 'count' })
+      setSizeWarning({ show: true, type: 'count', fileName: null, fileSizeMB: null })
       return
     }
 
@@ -803,6 +832,11 @@ const OrderPage = () => {
 
         // Convert images to PDF with progress tracking
         const { pdfFile, pageCount } = await convertImagesToPDFWithProgress(allImages)
+
+        if (pdfFile.size > MAX_FILE_SIZE) {
+          triggerOversizedFileWarning(pdfFile.name, pdfFile.size)
+          return
+        }
 
         // Auto-select all pages - no need for page selector delay!
         const allPages = Array.from({ length: pageCount }, (_, i) => i + 1)
@@ -1155,6 +1189,10 @@ const OrderPage = () => {
   // Upload file in background immediately after PDF is ready
   const uploadInBackground = (file, force = false) => {
     if (!file || !shopId) return Promise.resolve(null)
+    if (file.size > MAX_FILE_SIZE) {
+      triggerOversizedFileWarning(file.name, file.size)
+      return Promise.resolve(null)
+    }
     if (!backgroundSubmission && !force) return Promise.resolve(null)
 
     const originalName = file.name || 'document.pdf'
@@ -1277,6 +1315,11 @@ const OrderPage = () => {
       }
 
       if (pdfBlob) {
+        if (pdfBlob.size > MAX_FILE_SIZE) {
+          handleRemoveFile()
+          triggerOversizedFileWarning(pdfBlob.name || orderData.filename, pdfBlob.size)
+          return
+        }
         setReadyPDFBlob(pdfBlob)
         // Upload the new edited PDF immediately
         uploadInBackground(pdfBlob)
@@ -1589,6 +1632,12 @@ const OrderPage = () => {
           }
           if (!fileToUpload) {
             throw new Error('No valid file to upload')
+          }
+          if (fileToUpload.size > MAX_FILE_SIZE) {
+            setShowSubmitPopup(false)
+            setIsSubmitting(false)
+            triggerOversizedFileWarning(fileToUpload.name || orderData.filename, fileToUpload.size)
+            return
           }
           uploadPromise = uploadInBackground(fileToUpload, true)
         }
@@ -2283,7 +2332,7 @@ const OrderPage = () => {
                     Choose Files
                   </label>
                   <p className="text-xs text-gray-500 mt-2">
-                    Supported: PDF, Images (JPG, PNG) - Multiple images allowed
+                    Supported: PDF, Images (JPG, PNG) - Multiple images allowed • Max 50 MB
                   </p>
 
                   <div className="mt-6 flex justify-center">
@@ -2298,6 +2347,41 @@ const OrderPage = () => {
                 </div>
               )}
             </div>
+
+            {!(orderData.file || orderData.files.length > 0) && (
+              <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 sm:p-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <MessageCircle className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs sm:text-sm font-bold text-emerald-950">
+                        File over 50 MB? Keep it under 50 MB or send on WhatsApp
+                      </p>
+                      <p className="text-xs text-emerald-800 mt-0.5 leading-relaxed">
+                        Web uploads support up to 50 MB. For larger files, send directly to {shop?.name || 'the shop'} on WhatsApp — WhatsApp also has all the app features so you can choose print options, pay, and track your print live.
+                      </p>
+                    </div>
+                  </div>
+                  {shopWhatsAppGeneralUrl ? (
+                    <a
+                      href={shopWhatsAppGeneralUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      Send on WhatsApp
+                    </a>
+                  ) : (
+                    <span className="shrink-0 text-xs font-medium text-emerald-800">
+                      Contact {shop?.name || 'the shop'} directly for files over 50 MB
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Background Submission Info Popup */}
@@ -3107,29 +3191,66 @@ const OrderPage = () => {
       {/* File Size / Count Warning Popup */}
       {sizeWarning.show && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[100] p-4 animate-fade-in">
-          <div className="bg-white rounded-2xl p-8 shadow-2xl max-w-md w-full animate-scale-in border border-gray-100">
-            <div className="flex flex-col items-center gap-6">
+          <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-2xl max-w-md w-full animate-scale-in border border-gray-100">
+            <div className="flex flex-col items-center gap-5">
               <div className="w-16 h-16 bg-amber-50 rounded-full flex items-center justify-center">
                 <AlertTriangle className="w-8 h-8 text-amber-500" />
               </div>
 
-              <div className="text-center space-y-3">
+              <div className="text-center space-y-2.5">
                 <h3 className="text-xl font-bold text-gray-900">
-                  {sizeWarning.type === 'size' ? 'File Too Large' : 'Too Many Images'}
+                  {sizeWarning.type === 'size' ? 'File Is Over 50 MB' : 'Too Many Images'}
                 </h3>
-                <p className="text-gray-600 leading-relaxed">
-                  {sizeWarning.type === 'size'
-                    ? 'File size limit is 50MB. Please select a smaller file or compress it before uploading.'
-                    : 'You can select up to 30 images at once. Please reduce the number of images to proceed.'}
-                </p>
+                {sizeWarning.type === 'size' ? (
+                  <>
+                    <p className="text-sm text-gray-600 leading-relaxed">
+                      {sizeWarning.fileSizeMB
+                        ? `Your selected file${sizeWarning.fileName ? ` ("${sizeWarning.fileName}")` : ''} is ${sizeWarning.fileSizeMB} MB. `
+                        : ''}
+                      Files larger than 50 MB cannot be uploaded here. Please keep your file under 50 MB (or compress it), or send it directly to <span className="font-semibold text-gray-900">{shop?.name || 'the shop'}</span> on WhatsApp.
+                    </p>
+                    <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-left space-y-1.5">
+                      <p className="text-xs font-bold text-emerald-950 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                        WhatsApp also has all PrintGet app features!
+                      </p>
+                      <p className="text-xs text-emerald-800 leading-relaxed">
+                        When you send your file on WhatsApp, you still get print settings, online payment, and live print tracking just like on this web app.
+                      </p>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-gray-600 leading-relaxed">
+                    You can select up to 30 images at once. Please reduce the number of images to proceed.
+                  </p>
+                )}
               </div>
 
-              <button
-                onClick={() => setSizeWarning({ show: false, type: null })}
-                className="w-full py-3.5 bg-gray-900 text-white rounded-xl font-semibold hover:bg-gray-800 transition-all shadow-lg active:scale-[0.98]"
-              >
-                Understood
-              </button>
+              <div className="w-full space-y-2.5">
+                {sizeWarning.type === 'size' && shopWhatsAppOversizedUrl && (
+                  <a
+                    href={shopWhatsAppOversizedUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setSizeWarning({ show: false, type: null, fileName: null, fileSizeMB: null })}
+                    className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold flex items-center justify-center gap-2 transition-all shadow-lg active:scale-[0.98]"
+                  >
+                    <MessageCircle className="w-5 h-5" />
+                    Send to {shop?.name || 'Shop'} on WhatsApp
+                  </a>
+                )}
+
+                <button
+                  onClick={() => setSizeWarning({ show: false, type: null, fileName: null, fileSizeMB: null })}
+                  className={`w-full py-3.5 rounded-xl font-semibold transition-all active:scale-[0.98] ${
+                    sizeWarning.type === 'size' && shopWhatsAppOversizedUrl
+                      ? 'bg-gray-100 text-gray-800 hover:bg-gray-200'
+                      : 'bg-gray-900 text-white hover:bg-gray-800 shadow-lg'
+                  }`}
+                >
+                  {sizeWarning.type === 'size' ? 'Keep Under 50 MB (Choose Smaller File)' : 'Understood'}
+                </button>
+              </div>
             </div>
           </div>
         </div>

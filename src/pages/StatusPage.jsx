@@ -1,15 +1,17 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { useParams, Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { confirmPhonePeReturn, startPhonePeCheckoutForJob } from '../services/paymentService'
 import { getJobStatus, getShopInfo, subscribeToJobUpdates, startJobStatusPolling, formatCurrency, updatePrintJob } from '../utils/supabase'
-import { Mail, Upload, AlertCircle, RefreshCw, X, CheckCircle2, Store, Printer, Package, CreditCard, Clock, ArrowLeft, FileText, Palette, Copy as CopyIcon, User, Wifi, WifiOff, PartyPopper, HandCoins, Home } from 'lucide-react'
+import { Mail, Upload, AlertCircle, RefreshCw, X, CheckCircle2, Store, Printer, Package, CreditCard, Clock, ArrowLeft, FileText, Palette, Copy as CopyIcon, User, Wifi, WifiOff, PartyPopper, HandCoins, Home, MapPin, Phone } from 'lucide-react'
 import useUploadStore from '../stores/uploadStore'
 
 import { usePageTitle } from '../hooks/usePageTitle'
+import { useResolvedShopCoordinates } from '../hooks/useResolvedShopCoordinates'
 import InstallButton from '../components/InstallButton'
 import ShopLocationBar from '../components/ShopLocationBar'
 import EcomEmbed from '../components/EcomEmbed'
 import { createRecentOrderPayload, getOrderDisplayNumber } from '../utils/orderDisplay'
+import { normalizePhoneForTel } from '../utils/shop'
 
 const StatusPage = () => {
   const { jobId } = useParams()
@@ -51,6 +53,23 @@ const StatusPage = () => {
   const [resumeError, setResumeError] = useState(null)
 
   usePageTitle('Order Status')
+
+  const shopListForCoords = useMemo(() => (shop ? [shop] : []), [shop])
+  const { shopsWithCoords } = useResolvedShopCoordinates(shopListForCoords)
+  const resolvedShop = shopsWithCoords[0] || shop
+  const shopTelHref = normalizePhoneForTel(resolvedShop?.phone)
+
+  // Safety fetch: ensure shop info loads whenever job.shop_id is known
+  useEffect(() => {
+    if (!job?.shop_id || shop || jobId === 'demo' || jobId === 'test') return
+    let cancelled = false
+    getShopInfo(job.shop_id, { includeInactiveFallback: true }).then(({ data: shopData }) => {
+      if (!cancelled && shopData) {
+        setShop(shopData)
+      }
+    })
+    return () => { cancelled = true }
+  }, [job?.shop_id, shop, jobId])
 
   // Auto-fill email from local storage
   useEffect(() => {
@@ -214,10 +233,12 @@ const StatusPage = () => {
       setJob(jobData)
       setLastUpdated(new Date())
 
-      // Load shop info
-      const { data: shopData } = await getShopInfo(jobData.shop_id)
-      if (shopData) {
-        setShop(shopData)
+      // Load shop info (with server fallback if shop was temporarily marked inactive)
+      if (jobData.shop_id) {
+        const { data: shopData } = await getShopInfo(jobData.shop_id, { includeInactiveFallback: true })
+        if (shopData) {
+          setShop(shopData)
+        }
       }
 
     } catch (error) {
@@ -536,10 +557,57 @@ const StatusPage = () => {
             </button>
           </div>
 
-          {shop?.address && (
-            <p className="mt-3 w-full text-sm text-gray-600 leading-relaxed">{shop.address}</p>
+          {resolvedShop && (
+            <div className="mt-4 rounded-2xl bg-slate-50/90 border border-slate-200/80 p-3.5 sm:p-4">
+              <div className="flex items-start gap-3">
+                <div className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center flex-shrink-0 shadow-sm">
+                  <Store className="w-4 h-4 text-blue-600" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-blue-600">Pickup Store</p>
+                    <p className="text-sm sm:text-base font-bold text-gray-900 leading-snug">{resolvedShop.name}</p>
+                  </div>
+
+                  {resolvedShop.address && (
+                    <div className="flex items-start gap-1.5 text-xs sm:text-sm text-gray-600 leading-relaxed">
+                      <MapPin className="w-3.5 h-3.5 text-gray-400 flex-shrink-0 mt-0.5" />
+                      <span>{resolvedShop.address}</span>
+                    </div>
+                  )}
+
+                  {resolvedShop.phone && (
+                    <div className="flex items-center gap-1.5 text-xs sm:text-sm">
+                      <Phone className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
+                      {shopTelHref ? (
+                        <a
+                          href={shopTelHref}
+                          className="font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+                        >
+                          {resolvedShop.phone}
+                        </a>
+                      ) : (
+                        <span className="font-semibold text-gray-700">{resolvedShop.phone}</span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <ShopLocationBar shop={resolvedShop} variant="inline" showLocationTip={false} className="!w-auto" />
+                    {shopTelHref && (
+                      <a
+                        href={shopTelHref}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white text-gray-800 border border-gray-200 hover:bg-gray-100 transition-colors"
+                      >
+                        <Phone className="w-3.5 h-3.5 text-blue-600" />
+                        Call shop
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
-          {shop && <ShopLocationBar shop={shop} variant="inline" className="mt-2.5 w-full" />}
 
           <button
             onClick={handleDismissTracking}

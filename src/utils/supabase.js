@@ -139,7 +139,7 @@ export const testConnection = async () => {
 // SHOP FUNCTIONS WITH ENHANCED ERROR HANDLING
 // ============================================================================
 
-export const getShopInfo = async (shopId) => {
+export const getShopInfo = async (shopId, { includeInactiveFallback = false } = {}) => {
   try {
     if (!shopId) {
       throw new Error('Shop ID is required')
@@ -157,12 +157,26 @@ export const getShopInfo = async (shopId) => {
       throw new Error(`Failed to fetch shop: ${error.message}`)
     }
 
-    if (!data) {
-      console.warn('⚠️ Shop not found or inactive:', shopId)
-      return { data: null, error: { message: 'Shop not found or inactive' } }
+    if (data) {
+      return { data: enrichShopWithCoordinates(data), error: null }
     }
 
-    return { data: enrichShopWithCoordinates(data), error: null }
+    if (includeInactiveFallback && typeof fetch === 'function') {
+      try {
+        const res = await fetch(`/api/maps?mode=shop&shopId=${encodeURIComponent(shopId)}`)
+        if (res.ok) {
+          const payload = await res.json()
+          if (payload?.shop) {
+            return { data: enrichShopWithCoordinates(payload.shop), error: null }
+          }
+        }
+      } catch (fallbackErr) {
+        console.warn('⚠️ Shop fallback lookup failed:', fallbackErr?.message || fallbackErr)
+      }
+    }
+
+    console.warn('⚠️ Shop not found or inactive:', shopId)
+    return { data: null, error: { message: 'Shop not found or inactive' } }
 
   } catch (error) {
     console.error('❌ Shop fetch error:', error)
@@ -260,6 +274,8 @@ export const calculateOrderCost = async (shopId, orderData) => {
 // FILE UPLOAD FUNCTIONS
 // ============================================================================
 
+export const MAX_SUPABASE_FILE_SIZE = 50 * 1024 * 1024
+
 export const uploadFileChunked = async (file, shopId, onProgress = null, getUploadRef = null, customFileName = null) => {
   return new Promise((resolve, reject) => {
     try {
@@ -267,6 +283,9 @@ export const uploadFileChunked = async (file, shopId, onProgress = null, getUplo
       
       if (!file) return reject(new Error('No file provided'))
       if (!shopId) return reject(new Error('Shop ID is required'))
+      if (Number(file.size) > MAX_SUPABASE_FILE_SIZE) {
+        return reject(new Error('File size exceeds the 50 MB upload limit. Please keep it under 50 MB or send via WhatsApp.'))
+      }
 
       // Ensure we have a valid string for sanitization
       const nameToSanitize = file.name || 'document.pdf'
@@ -389,6 +408,10 @@ export const uploadFile = async (file, shopId) => {
 
     if (!shopId) {
       throw new Error('Shop ID is required')
+    }
+
+    if (Number(file.size) > MAX_SUPABASE_FILE_SIZE) {
+      throw new Error('File size exceeds the 50 MB upload limit. Please keep it under 50 MB or send via WhatsApp.')
     }
 
     const sanitizedName = sanitizeFilename(file.name)

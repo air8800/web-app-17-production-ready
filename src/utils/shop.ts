@@ -111,3 +111,43 @@ export const isShopOpen = (operatingHours?: OperatingHours | null): boolean => {
   }
   return currentMinutes >= openMinutes && currentMinutes < closeMinutes
 }
+
+export const normalizePhoneForTel = (rawPhone?: string | null): string | null => {
+  const trimmed = String(rawPhone || '').trim()
+  if (!trimmed) return null
+  const digits = trimmed.replace(/\D/g, '')
+  if (digits.length < 7) return null
+  if (trimmed.startsWith('+')) return `+${digits}`
+  if (digits.length === 10) return `+91${digits}`
+  if (digits.length === 11 && digits.startsWith('0')) return `+91${digits.slice(1)}`
+  if (digits.length === 12 && digits.startsWith('91')) return `+${digits}`
+  return digits
+}
+
+export const normalizeWhatsAppPhone = (rawPhone?: string | null): string | null => {
+  const digits = String(rawPhone || '').replace(/\D/g, '')
+  if (!digits || digits.length < 10) return null
+  if (digits.length === 10) return `91${digits}`
+  if (digits.length === 11 && digits.startsWith('0')) return `91${digits.slice(1)}`
+  return digits
+}
+
+export type ShopContactSource = {
+  name?: string | null
+  phone?: string | null
+  whatsapp?: string | null
+  whatsapp_number?: string | null
+}
+
+export const buildShopWhatsAppUrl = (
+  shop: ShopContactSource | null | undefined,
+  message?: string | null
+): string | null => {
+  const phone = normalizeWhatsAppPhone(
+    shop?.whatsapp || shop?.whatsapp_number || shop?.phone
+  )
+  if (!phone) return null
+  const baseUrl = `https://wa.me/${phone}`
+  const text = String(message || '').trim()
+  return text ? `${baseUrl}?text=${encodeURIComponent(text)}` : baseUrl
+}

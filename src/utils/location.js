@@ -194,19 +194,35 @@ export function getDrivingDistanceKm(distancesByShopId, shopId) {
 export function getGoogleMapsDirectionsUrl(shop, userLocation) {
   const enriched = enrichShopWithCoordinates(shop)
   const coords = getShopCoords(enriched)
-  if (!coords) return null
+  if (coords) {
+    const params = new URLSearchParams({
+      api: '1',
+      destination: `${coords.lat},${coords.lng}`,
+      travelmode: 'driving',
+    })
 
-  const params = new URLSearchParams({
-    api: '1',
-    destination: `${coords.lat},${coords.lng}`,
-    travelmode: 'driving',
-  })
+    // We deliberately do NOT send the `origin` parameter here.
+    // This lets Google Maps automatically use the user's live device location
+    // inside the Google Maps app natively.
+    return `https://www.google.com/maps/dir/?${params.toString()}`
+  }
 
-  // We deliberately do NOT send the `origin` parameter here.
-  // This lets Google Maps automatically use the user's live device location
-  // inside the Google Maps app natively.
+  const mapsLink = String(shop?.google_maps_link || '').trim()
+  if (/^https?:\/\//i.test(mapsLink)) {
+    return mapsLink
+  }
 
-  return `https://www.google.com/maps/dir/?${params.toString()}`
+  const addressQuery = buildShopGeocodeQuery(shop)
+  if (addressQuery) {
+    const params = new URLSearchParams({
+      api: '1',
+      destination: addressQuery,
+      travelmode: 'driving',
+    })
+    return `https://www.google.com/maps/dir/?${params.toString()}`
+  }
+
+  return null
 }
 
 /** @returns {{ lat: number, lng: number, accuracy?: number | null, capturedAt?: number, updatedAt?: number } | null} */

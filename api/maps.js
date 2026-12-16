@@ -1,7 +1,12 @@
+import { createClient } from '@supabase/supabase-js';
+
 /**
  * GET /api/maps?mode=forward&address=...  (also /api/geocode-address via rewrite)
  * GET /api/maps?mode=reverse&lat=...&lng=...  (also /api/reverse-geocode via rewrite)
+ * GET /api/maps?mode=shop&shopId=<uuid>  (public pickup store info fallback for order status)
  */
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function isValidLatLng(lat, lng) {
   return (
@@ -127,8 +132,52 @@ async function reverseGeocode(req, res) {
   }
 }
 
+async function getPublicShopInfo(req, res) {
+  if (req.method !== 'GET') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const rawShopId = Array.isArray(req.query.shopId) ? req.query.shopId[0] : req.query.shopId;
+  const shopId = String(rawShopId || '').trim();
+  if (!UUID_REGEX.test(shopId)) {
+    return res.status(400).json({ error: 'Valid shopId query parameter is required' });
+  }
+
+  const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceKey) {
+    return res.status(500).json({ error: 'Server database configuration missing' });
+  }
+
+  try {
+    const supabase = createClient(supabaseUrl, serviceKey);
+    const { data, error } = await supabase
+      .from('shops')
+      .select('id, name, address, phone, latitude, longitude, google_maps_link')
+      .eq('id', shopId)
+      .maybeSingle();
+
+    if (error) {
+      console.error('Shop lookup error:', error.message);
+      return res.status(500).json({ error: 'Failed to load shop info' });
+    }
+    if (!data) {
+      return res.status(404).json({ error: 'Shop not found' });
+    }
+
+    res.setHeader('Cache-Control', 's-maxage=300');
+    return res.status(200).json({ shop: data });
+  } catch (error) {
+    console.error('Shop info fallback error:', error.message);
+    return res.status(502).json({ error: 'Could not load shop info' });
+  }
+}
+
 export default function handler(req, res) {
   const mode = String(req.query.mode || '').toLowerCase();
+  if (mode === 'shop') {
+    return getPublicShopInfo(req, res);
+  }
   if (mode === 'reverse' || (req.query.lat !== undefined && req.query.lng !== undefined && !req.query.address)) {
     return reverseGeocode(req, res);
   }

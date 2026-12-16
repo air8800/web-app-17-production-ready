@@ -15,7 +15,7 @@ import ExpandableAddress from './ExpandableAddress'
 /**
  * Distance + Google Maps directions for a shop (uses live GPS + driving route distance).
  */
-const ShopLocationBar = ({ shop, variant = 'card', className = '' }) => {
+const ShopLocationBar = ({ shop, variant = 'card', className = '', showLocationTip = true }) => {
   const { userLocation } = useUserLocation()
   const [drivingKm, setDrivingKm] = useState(null)
   const [loadingDistance, setLoadingDistance] = useState(false)
@@ -120,7 +120,7 @@ const ShopLocationBar = ({ shop, variant = 'card', className = '' }) => {
           </span>
         )}
         {directionsLink}
-        {!userLocation && directionsLink && (
+        {!userLocation && directionsLink && showLocationTip && (
           <span className="text-[11px] text-gray-500">Enable location on home for distance</span>
         )}
       </div>

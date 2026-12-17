@@ -13,7 +13,7 @@ import { MetadataStore } from '../state/metadataStore'
 import { calculateA4Transform } from './visualNormalization'
 
 // Configure worker
-pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.js'
 
 export interface LoadResult {
   documentId: string
@@ -82,7 +82,7 @@ export class DocumentLoader {
         length: fileSize,
         disableAutoFetch: true,
         disableStream: true,
-        cMapUrl: 'https://unpkg.com/pdfjs-dist/cmaps/',
+        cMapUrl: '/pdfjs/cmaps/',
         cMapPacked: true
       })
 

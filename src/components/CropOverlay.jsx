@@ -24,7 +24,7 @@ const CropOverlay = ({
   const [initialCrop, setInitialCrop] = useState(null)
 
   // Track if user has manually interacted with crop - once they drag, preserve their position
-  const userHasInteracted = useRef(false)
+  const [hasInteracted, setHasInteracted] = useState(false)
 
   // Props: rotation, scale, aspectRatio used for coordinate transforms
 
@@ -38,7 +38,7 @@ const CropOverlay = ({
   // Step 3: Clamp with conditional margin:
   // - Initial (before user interacts): Enforce 2% margin from edges
   // - After user has interacted (dragged): No margin - preserve their position
-  const displayMargin = userHasInteracted.current ? 0 : 0.02
+  const displayMargin = hasInteracted ? 0 : 0.02
 
   const screenCrop = rawScreenCrop ? {
     x: Math.max(displayMargin, Math.min(1 - displayMargin, rawScreenCrop.x)),
@@ -66,7 +66,7 @@ const CropOverlay = ({
     e.stopPropagation()
 
     // Mark that user has manually interacted - disable margin clamping
-    userHasInteracted.current = true
+    setHasInteracted(true)
 
     const pos = getPointerPosition(e)
     setActiveHandle(handleType)

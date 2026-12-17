@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import * as pdfjsLib from 'pdfjs-dist'
 import { X, ZoomIn, ZoomOut, ChevronLeft, ChevronRight } from 'lucide-react'
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.js'
 
 export default function PDFPreviewDev({ pdfBytes }) {
   const [pages, setPages] = useState([])

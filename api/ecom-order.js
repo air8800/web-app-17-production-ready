@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { createClient } from '@supabase/supabase-js';
 import { calculateAuthoritativeEcomCart } from './lib/ecomCatalog.js';
+import { enforceRateLimit } from './lib/rateLimit.js';
 
 function isAllowedOrigin(originHeader) {
   if (!originHeader) return true;
@@ -240,11 +241,29 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed.' });
   }
 
+  if (!enforceRateLimit(req, res, {
+    scope: 'ecom-create-ip',
+    maxRequests: 15,
+    windowMs: 10 * 60_000,
+    message: 'Too many order attempts. Please wait a few minutes.',
+  })) {
+    return;
+  }
+
   try {
     const { customer, items, paymentMethod = 'UPI', printJobId = null } = req.body || {};
 
     const cleanName = String(customer?.name || '').trim().slice(0, 120);
     const cleanPhone = normalizeIndianPhone(customer?.phone);
+    if (cleanPhone && !enforceRateLimit(req, res, {
+      scope: 'ecom-create-phone',
+      key: cleanPhone,
+      maxRequests: 6,
+      windowMs: 30 * 60_000,
+      message: 'Too many orders from this mobile number in a short period. Please try again later.',
+    })) {
+      return;
+    }
     const cleanEmail = String(customer?.email || '').trim().slice(0, 160);
     const cleanAddress = String(customer?.address || customer?.hostel || '').trim().slice(0, 250);
     const cleanCity = String(customer?.city || customer?.campus || '').trim().slice(0, 80);

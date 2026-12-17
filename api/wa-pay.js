@@ -1,4 +1,7 @@
+import { mintWaPayLaunchToken } from './lib/checkoutSecurity.js';
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const QUOTE_ID_REGEX = /^[a-zA-Z0-9_-]{1,40}$/;
 
 /**
  * GET /api/wa-pay?jobId=<uuid>
@@ -21,6 +24,9 @@ export default function handler(req, res) {
   const APP_URL = (process.env.APP_URL || 'https://www.printget.in').replace(/\/$/, '');
   const rawPlatform = Array.isArray(req.query?.platform) ? req.query.platform[0] : req.query?.platform;
   const platform = rawPlatform === 'mobile' || rawPlatform === 'desktop' ? rawPlatform : null;
+  const rawQuoteId = Array.isArray(req.query?.q) ? req.query.q[0] : req.query?.q;
+  const quoteId = QUOTE_ID_REGEX.test(String(rawQuoteId || '').trim()) ? String(rawQuoteId).trim() : '';
+  const launchToken = mintWaPayLaunchToken(jobId, quoteId);
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
@@ -55,6 +61,8 @@ export default function handler(req, res) {
   <script>
     (function () {
       var jobId = ${JSON.stringify(jobId)};
+      var quoteId = ${JSON.stringify(quoteId)};
+      var launchToken = ${JSON.stringify(launchToken)};
       var platformOverride = ${JSON.stringify(platform)};
       var isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile/i.test(navigator.userAgent || '');
       var platform = platformOverride || (isMobile ? 'mobile' : 'desktop');
@@ -69,7 +77,12 @@ export default function handler(req, res) {
         fetch('/api/phonepe-initiate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ jobId: jobId, platform: platform })
+          body: JSON.stringify({
+            jobId: jobId,
+            quoteId: quoteId || undefined,
+            launchToken: launchToken,
+            platform: platform
+          })
         })
         .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
         .then(function (res) {

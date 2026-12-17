@@ -314,7 +314,7 @@ export async function promoteCheckoutToPrintJob(supabase, checkoutRow, { phonePe
     ...(pgMode ? { pg_payment_mode: pgMode } : {}),
   };
 
-  let { data: claimed, error: claimErr } = await supabase
+  const { data: claimed, error: claimErr } = await supabase
     .from('print_checkouts')
     .update(checkoutPatch)
     .eq('id', checkoutRow.id)
@@ -322,8 +322,10 @@ export async function promoteCheckoutToPrintJob(supabase, checkoutRow, { phonePe
     .select('*')
     .maybeSingle();
 
+  let claimedRow = claimed;
   if (claimErr && /pg_payment_mode/i.test(claimErr.message || '')) {
-    const { pg_payment_mode: _pm, ...legacyPatch } = checkoutPatch;
+    const legacyPatch = { ...checkoutPatch };
+    delete legacyPatch.pg_payment_mode;
     const retry = await supabase
       .from('print_checkouts')
       .update(legacyPatch)
@@ -331,7 +333,7 @@ export async function promoteCheckoutToPrintJob(supabase, checkoutRow, { phonePe
       .neq('payment_status', 'paid')
       .select('*')
       .maybeSingle();
-    claimed = retry.data;
+    claimedRow = retry.data;
   }
 
   const { data: existingJob } = await supabase
@@ -342,7 +344,15 @@ export async function promoteCheckoutToPrintJob(supabase, checkoutRow, { phonePe
 
   if (existingJob) return { promoted: false, alreadyExists: true };
 
-  const source = claimed || checkoutRow;
+  const source = claimedRow || checkoutRow;
+  let normalizedRecipe = source.recipe || null;
+  if (typeof normalizedRecipe === 'string') {
+    try {
+      normalizedRecipe = JSON.parse(normalizedRecipe);
+    } catch {
+      /* keep raw string if non-JSON */
+    }
+  }
   const printJobRow = {
     id: source.id,
     shop_id: source.shop_id,
@@ -362,7 +372,7 @@ export async function promoteCheckoutToPrintJob(supabase, checkoutRow, { phonePe
     payment_status: 'paid',
     payment_method: 'PhonePe',
     job_status: 'pending',
-    recipe: source.recipe || null,
+    recipe: normalizedRecipe,
     total_pages: source.total_pages || null,
     selected_pages: source.selected_pages || null,
     order_identification: source.order_identification || 'ON_PAGE',
@@ -378,7 +388,10 @@ export async function promoteCheckoutToPrintJob(supabase, checkoutRow, { phonePe
     .upsert(printJobRow, { onConflict: 'id', ignoreDuplicates: true });
 
   if (insertErr && /shop_cost|platform_fee|pg_payment_mode/i.test(insertErr.message || '')) {
-    const { shop_cost: _sc, platform_fee: _pf, pg_payment_mode: _pm, ...legacyRow } = printJobRow;
+    const legacyRow = { ...printJobRow };
+    delete legacyRow.shop_cost;
+    delete legacyRow.platform_fee;
+    delete legacyRow.pg_payment_mode;
     const retry = await supabase
       .from('print_jobs')
       .upsert(legacyRow, { onConflict: 'id', ignoreDuplicates: true });

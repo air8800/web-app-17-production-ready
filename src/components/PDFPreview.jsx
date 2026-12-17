@@ -3,7 +3,7 @@ import { ZoomIn, ZoomOut, RotateCcw, Columns2 } from 'lucide-react';
 import * as pdfjsLib from 'pdfjs-dist';
 import { usePdfController, USE_NEW_PDF_CONTROLLER } from '../utils/pdf2';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.js`;
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.js';
 
 const PDFPreview = ({ file, pagesPerSheet = 1 }) => {
   const [pdfDoc, setPdfDoc] = useState(null);

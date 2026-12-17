@@ -20,6 +20,7 @@ import {
   checkNeedsOnboarding,
   sendPartnerWelcomeEmail,
 } from '../lib/partnerAuthUtils.js';
+import { enforceRateLimit } from '../lib/rateLimit.js';
 
 async function handleRequestCode(req, res) {
   const email = normalizeEmail(req.body?.email);
@@ -130,6 +131,27 @@ export default async function handler(req, res) {
   }
 
   const action = String(req.query?.action || req.body?.action || 'request-code');
+
+  if (action === 'request-code' || action === 'verify-code') {
+    if (!enforceRateLimit(req, res, {
+      scope: `partner-auth-${action}`,
+      maxRequests: action === 'request-code' ? 10 : 20,
+      windowMs: 10 * 60_000,
+      message: 'Too many login attempts. Please wait a few minutes.',
+    })) {
+      return;
+    }
+    const emailKey = normalizeEmail(req.body?.email || '');
+    if (emailKey && !enforceRateLimit(req, res, {
+      scope: `partner-email-${action}`,
+      key: `${action}:${emailKey}`,
+      maxRequests: action === 'request-code' ? 5 : 10,
+      windowMs: 15 * 60_000,
+      message: 'Too many attempts for this email. Please wait before trying again.',
+    })) {
+      return;
+    }
+  }
 
   try {
     if (action === 'request-code') return await handleRequestCode(req, res);

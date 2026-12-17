@@ -1,5 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 import { computePrintOrderCost, parseSelectedPageCount } from './lib/printPricing.js';
+import {
+  buildFrozenCheckoutSnapshot,
+  isTrustedCheckoutRequest,
+  parseRecipeObject,
+  resolveLockedPaymentDetails,
+  serializeRecipeForTable,
+} from './lib/checkoutSecurity.js';
+import { enforceRateLimit } from './lib/rateLimit.js';
 
 const BUILD_VERSION = 'phonepe-v2-hardened-2026-12-07';
 
@@ -26,39 +34,6 @@ function resolveIsMobile(req) {
   if (platform === 'mobile') return true;
   if (platform === 'desktop') return false;
   return isMobileUserAgent(req.headers['user-agent'] || '');
-}
-
-function normalizeHost(urlString) {
-  const host = new URL(urlString).hostname.toLowerCase();
-  return host.startsWith('www.') ? host.slice(4) : host;
-}
-
-function isLocalOrigin(urlString) {
-  try {
-    const host = new URL(urlString).hostname.toLowerCase();
-    return host === 'localhost' || host === '127.0.0.1';
-  } catch {
-    return false;
-  }
-}
-
-function isAllowedRequestOrigin(originHeader, appUrl) {
-  if (!originHeader) return false;
-
-  const allowedHosts = new Set(['printget.in']);
-  if (process.env.VERCEL_URL) {
-    allowedHosts.add(process.env.VERCEL_URL.toLowerCase().replace(/^www\./, ''));
-  }
-  try {
-    if (appUrl) allowedHosts.add(normalizeHost(appUrl));
-  } catch { /* ignore invalid APP_URL */ }
-
-  try {
-    const host = normalizeHost(originHeader);
-    return allowedHosts.has(host);
-  } catch {
-    return false;
-  }
 }
 
 function sanitizePhoneNumber(rawPhone) {
@@ -156,17 +131,29 @@ export default async function handler(req, res) {
   }
 
   const APP_URL = (process.env.APP_URL || 'https://www.printget.in').replace(/\/$/, '');
-  const origin = req.headers['origin'] || req.headers['referer'] || '';
+  const { jobId, ecomOrderId, orderType, quoteId } = req.body || {};
 
-  // Allow localhost only when not running in PhonePe production mode
-  const localAllowed = !IS_PROD && isLocalOrigin(origin);
-  if (origin && !localAllowed && !isAllowedRequestOrigin(origin, APP_URL)) {
-    console.warn('🚫 Blocked unauthorized origin:', origin);
+  const trust = isTrustedCheckoutRequest(req, {
+    appUrl: APP_URL,
+    isProd: IS_PROD,
+    jobId: String(jobId || ''),
+    quoteId: String(quoteId || ''),
+  });
+  if (!trust.ok) {
+    console.warn('🚫 Blocked unauthorized initiate request:', trust.reason);
     return res.status(403).json({ error: 'Forbidden' });
   }
 
+  if (!enforceRateLimit(req, res, {
+    scope: 'phonepe-initiate',
+    maxRequests: 30,
+    windowMs: 60_000,
+    message: 'Too many payment requests. Please wait a moment.',
+  })) {
+    return;
+  }
+
   try {
-    const { jobId, ecomOrderId, orderType } = req.body || {};
     const isEcom = orderType === 'ecom' || Boolean(ecomOrderId);
 
     if (!isEcom && !jobId) {
@@ -197,6 +184,8 @@ export default async function handler(req, res) {
     let computedShopCost = null;
     let computedPlatformFee = null;
     let printSourceTable = 'print_jobs';
+    let loadedPrintJob = null;
+    let resolvedQuoteId = '';
     let merchantOrderId = '';
     let redirectUrlAfterPay = '';
     let prefillPhone = null;
@@ -268,45 +257,57 @@ export default async function handler(req, res) {
       if (jobStatus === 'cancelled') {
         return res.status(400).json({ error: 'This order has been cancelled' });
       }
-      if (!job.file_url || job.file_url === '__uploading__') {
+      if (job.file_url !== '__whatsapp__' && (!job.file_url || job.file_url === '__uploading__')) {
         return res.status(409).json({ error: 'Please wait until your file upload finishes before paying.' });
       }
+      loadedPrintJob = job;
 
-      // Authoritative server-side price recalculation from shop cost_configs
-      amount = Number(job.total_cost);
-      const { data: configs } = await supabase
-        .from('cost_configs')
-        .select('*')
-        .eq('shop_id', job.shop_id)
-        .eq('is_active', true);
+      const cleanQuoteId = String(quoteId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+      const quoteDetails = cleanQuoteId
+        ? resolveLockedPaymentDetails({ row: job, quoteId: cleanQuoteId })
+        : null;
 
-      const pageCount = parseSelectedPageCount(job.selected_pages, job.total_pages);
-      if (Array.isArray(configs) && configs.length > 0 && pageCount > 0) {
-        const computed = computePrintOrderCost(configs, {
-          paperSize: job.paper_size,
-          colorMode: job.color_mode,
-          printType: job.print_type,
-          pagesPerSheet: job.pages_per_sheet || 1,
-          copies: job.copies || 1,
-          pages: pageCount,
-          orderIdentification: job.order_identification || 'ON_PAGE',
-        });
-        if (!computed.error && computed.cost > 0) {
-          computedShopCost = computed.shopCost;
-          computedPlatformFee = computed.platformBuffer;
-          if (Math.abs(computed.cost - amount) > 0.01) {
-            console.warn('⚠️ Reconciled client-submitted total_cost with server price:', {
-              jobId,
-              clientCost: amount,
-              serverCost: computed.cost,
-            });
-            amount = computed.cost;
-            await supabase
-              .from(printSourceTable)
-              .update({ total_cost: amount, updated_at: new Date().toISOString() })
-              .eq('id', jobId);
-          } else {
-            amount = computed.cost;
+      if (quoteDetails?.quoteSnapshot && quoteDetails.expectedCost > 0) {
+        // Immutable per-link snapshot: keep older WhatsApp link's exact locked total
+        amount = quoteDetails.expectedCost;
+        resolvedQuoteId = cleanQuoteId;
+      } else {
+        // Authoritative server-side price recalculation from shop cost_configs
+        amount = Number(job.total_cost);
+        const { data: configs } = await supabase
+          .from('cost_configs')
+          .select('*')
+          .eq('shop_id', job.shop_id)
+          .eq('is_active', true);
+
+        const pageCount = parseSelectedPageCount(job.selected_pages, job.total_pages);
+        if (Array.isArray(configs) && configs.length > 0 && pageCount > 0) {
+          const computed = computePrintOrderCost(configs, {
+            paperSize: job.paper_size,
+            colorMode: job.color_mode,
+            printType: job.print_type,
+            pagesPerSheet: job.pages_per_sheet || 1,
+            copies: job.copies || 1,
+            pages: pageCount,
+            orderIdentification: job.order_identification || 'ON_PAGE',
+          });
+          if (!computed.error && computed.cost > 0) {
+            computedShopCost = computed.shopCost;
+            computedPlatformFee = computed.platformBuffer;
+            if (Math.abs(computed.cost - amount) > 0.01) {
+              console.warn('⚠️ Reconciled client-submitted total_cost with server price:', {
+                jobId,
+                clientCost: amount,
+                serverCost: computed.cost,
+              });
+              amount = computed.cost;
+              await supabase
+                .from(printSourceTable)
+                .update({ total_cost: amount, updated_at: new Date().toISOString() })
+                .eq('id', jobId);
+            } else {
+              amount = computed.cost;
+            }
           }
         }
       }
@@ -314,7 +315,7 @@ export default async function handler(req, res) {
       merchantOrderId = `PG-${String(jobId).replace(/-/g, '').slice(0, 20)}-${Date.now().toString().slice(-8)}`;
       redirectUrlAfterPay = `${APP_URL}/status/${encodeURIComponent(jobId)}?orderId=${encodeURIComponent(merchantOrderId)}`;
       prefillPhone = sanitizePhoneNumber(job.customer_phone);
-      udf1 = `jobId:${jobId}`;
+      udf1 = resolvedQuoteId ? `jobId:${jobId}|q:${resolvedQuoteId}` : `jobId:${jobId}`;
       checkoutMessage = 'PrintGet Print Order';
     }
 
@@ -405,9 +406,26 @@ export default async function handler(req, res) {
         return res.status(500).json({ error: 'Could not initialize payment session' });
       }
     } else {
+      const existingRecipe = parseRecipeObject(loadedPrintJob?.recipe);
+      const nextRecipe = { ...existingRecipe };
+      if (printSourceTable === 'print_checkouts') {
+        nextRecipe._pgSnapshot = buildFrozenCheckoutSnapshot(loadedPrintJob, amount);
+      } else {
+        nextRecipe.waTxns = {
+          ...(existingRecipe.waTxns && typeof existingRecipe.waTxns === 'object' ? existingRecipe.waTxns : {}),
+          [merchantOrderId]: {
+            quoteId: resolvedQuoteId || null,
+            amount,
+            createdAt: Date.now(),
+          },
+        };
+      }
+
       const jobPatch = {
         phonepe_merchant_txn_id: merchantOrderId,
         payment_method: 'PhonePe',
+        recipe: serializeRecipeForTable(printSourceTable, nextRecipe),
+        ...(printSourceTable === 'print_checkouts' ? { payment_status: 'paying' } : {}),
         updated_at: new Date().toISOString(),
         ...(computedShopCost != null ? { shop_cost: computedShopCost, platform_fee: computedPlatformFee } : {}),
       };
@@ -417,7 +435,9 @@ export default async function handler(req, res) {
         .eq('id', jobId);
 
       if (updateErr && /shop_cost|platform_fee/i.test(updateErr.message || '')) {
-        const { shop_cost: _sc, platform_fee: _pf, ...legacyPatch } = jobPatch;
+        const legacyPatch = { ...jobPatch };
+        delete legacyPatch.shop_cost;
+        delete legacyPatch.platform_fee;
         const retry = await supabase.from(printSourceTable).update(legacyPatch).eq('id', jobId);
         updateErr = retry.error;
       }

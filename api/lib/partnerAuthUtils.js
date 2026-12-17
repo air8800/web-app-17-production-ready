@@ -151,10 +151,28 @@ export async function verifyStoredOtp(supabase, email, code) {
 
 export async function findOrCreateAuthUser(supabase, email) {
   const normalizedTarget = normalizeEmail(email);
+
+  // Fast O(1) lookup via indexed shops.email -> auth.admin.getUserById before scanning auth list
+  const { data: shopMatch } = await supabase
+    .from('shops')
+    .select('owner_id')
+    .eq('email', normalizedTarget)
+    .not('owner_id', 'is', null)
+    .limit(1)
+    .maybeSingle();
+
+  if (shopMatch?.owner_id) {
+    const { data: byId, error: byIdErr } = await supabase.auth.admin.getUserById(shopMatch.owner_id);
+    if (!byIdErr && byId?.user?.id) {
+      return byId.user;
+    }
+  }
+
   let page = 1;
   const perPage = 1000;
+  let hasMore = true;
 
-  while (true) {
+  while (hasMore) {
     const { data: listed, error: listError } = await supabase.auth.admin.listUsers({
       page,
       perPage,
@@ -165,7 +183,7 @@ export async function findOrCreateAuthUser(supabase, email) {
     const existing = users.find((u) => u.email?.toLowerCase() === normalizedTarget);
     if (existing) return existing;
 
-    if (users.length < perPage) break;
+    hasMore = users.length >= perPage;
     page += 1;
   }
 

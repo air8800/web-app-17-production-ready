@@ -596,6 +596,27 @@ export const getJobStatus = async (jobId) => {
       throw new Error('Job ID is required')
     }
 
+    if (typeof fetch === 'function') {
+      try {
+        const res = await fetch(`/api/phonepe-status?mode=order&jobId=${encodeURIComponent(jobId)}`, {
+          method: 'GET',
+          headers: { Accept: 'application/json' }
+        })
+        const contentType = res.headers.get('content-type') || ''
+        if (contentType.includes('application/json')) {
+          const payload = await res.json()
+          if (res.ok && payload?.success && payload?.order) {
+            return { data: payload.order, error: null }
+          }
+          if (res.status === 404) {
+            return { data: null, error: null }
+          }
+        }
+      } catch (_) {
+        // Local Vite dev without serverless API falls through to Supabase client below
+      }
+    }
+
     const { data, error } = await supabase
       .from('print_jobs')
       .select('*')
@@ -633,6 +654,40 @@ export const getJobStatus = async (jobId) => {
 
   } catch (error) {
     console.error('❌ Job status error:', error)
+    return { data: null, error: { message: error.message } }
+  }
+}
+
+export const saveJobNotificationEmail = async (jobId, email) => {
+  try {
+    if (!jobId) throw new Error('Job ID is required')
+    const cleaned = String(email || '').trim().toLowerCase()
+    if (!cleaned) throw new Error('Email is required')
+
+    if (typeof fetch === 'function') {
+      try {
+        const res = await fetch(`/api/phonepe-status?mode=set-email&jobId=${encodeURIComponent(jobId)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jobId, email: cleaned })
+        })
+        const contentType = res.headers.get('content-type') || ''
+        if (contentType.includes('application/json')) {
+          const payload = await res.json()
+          if (res.ok && payload?.success) {
+            return { data: { id: jobId, customer_email: cleaned, has_customer_email: true }, error: null }
+          }
+          if (res.status === 400 || res.status === 404 || res.status === 429) {
+            return { data: null, error: { message: payload?.error || 'Could not save email' } }
+          }
+        }
+      } catch (_) {
+        // Local Vite dev fallback below
+      }
+    }
+
+    return await updatePrintJob(jobId, { customer_email: cleaned })
+  } catch (error) {
     return { data: null, error: { message: error.message } }
   }
 }

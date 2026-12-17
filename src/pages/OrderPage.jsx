@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, lazy, Suspense, useCallback } from 'react'
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
-import { getShopInfo, getShopPricing, calculateOrderCost, uploadFile, uploadFileChunked, submitPrintCheckout, submitPrintJob, submitPrintJobImmediate, formatCurrency, updatePaymentStatus, updatePrintJob, sanitizeFilename } from '../utils/supabase'
+import { getShopInfo, getShopPricing, calculateOrderCost, uploadFileChunked, submitPrintCheckout, formatCurrency, updatePrintJob, sanitizeFilename } from '../utils/supabase'
 import useUploadStore from '../stores/uploadStore'
 import { usePdfController, USE_NEW_PDF_CONTROLLER } from '../utils/pdf2/controller/usePdfController'
 import usePDFStore from '../stores/pdfStore'
@@ -10,7 +10,6 @@ import { PDFDocument } from 'pdf-lib'
 import { CreditCard as Edit, FileText, Image as ImageIcon, Info, Clock, CircleDot, Maximize2, Home, ChevronRight, Copy, Layers, BookOpen, Square, Grid2x2, FlipHorizontal2, MoreHorizontal, Columns2, ArrowLeftRight, X, AlertTriangle, Zap, ShieldCheck, Printer, ShoppingCart, Loader, MapPin, Phone, HandCoins, MessageCircle, CheckCircle2 } from 'lucide-react'
 import { PAGE_SIZES, DEFAULT_PAGE_SIZE, getPageSize } from '../utils/pageSizes'
 import { getTodayDayName, getTodayHours, isShopAvailable, buildShopWhatsAppUrl } from '../utils/shop'
-import { normalizePdfToA4 } from '../utils/pdf/normalizeToA4'
 
 const ImageEditor = lazy(() => import('../components/ImageEditor'))
 import PDFEditorModal from '../components/PDFEditorModal'
@@ -148,8 +147,10 @@ const OrderPage = () => {
   const [currentUploadRef, setCurrentUploadRef] = useState(null)
   const activeUploadObjectRef = useRef(null)
   const activeUploadPromiseRef = useRef(null)
+  const submitLockRef = useRef(false)
   const costRequestIdRef = useRef(0)
   const uploadContextRef = useRef({ fileName: null, pendingJobId: null })
+  const [fileError, setFileError] = useState(null)
 
   // Submission popup state
   const [showSubmitPopup, setShowSubmitPopup] = useState(false)
@@ -176,11 +177,6 @@ const OrderPage = () => {
 
 
 
-  const [backgroundSubmission, setBackgroundSubmission] = useState(() => {
-    const saved = localStorage.getItem('printflow_background_submission')
-    return saved !== null ? saved === 'true' : true
-  })
-  const [showBackgroundInfo, setShowBackgroundInfo] = useState(false)
   const [showAllPaperSizes, setShowAllPaperSizes] = useState(false)
   const [showFullFilename, setShowFullFilename] = useState(false) // Toggle for long filename display
   const [agreedToTerms, setAgreedToTerms] = useState(() => {
@@ -219,11 +215,6 @@ const OrderPage = () => {
     if (orderData.paymentMethod !== 'ONLINE') return
     fetch('/api/phonepe-warm', { method: 'POST' }).catch(() => {})
   }, [orderData.paymentMethod])
-
-  // Persist background submission setting
-  useEffect(() => {
-    localStorage.setItem('printflow_background_submission', backgroundSubmission)
-  }, [backgroundSubmission])
 
   // SYNC MODAL STATES WITH URL (Enables mobile back button support)
   const modalView = searchParams.get('view')
@@ -347,10 +338,9 @@ const OrderPage = () => {
             return
           }
           setReadyPDFBlob(event.detail.finalPDF)
+          setPreUploadedFileUrl(null)
+          preUploadedFileUrlRef.current = null
           setIsGeneratingPDF(false)
-
-          // Upload the vector-based PDF immediately
-          uploadInBackground(event.detail.finalPDF)
         } else {
           regeneratePDFInBackground(editedPagesData)
         }
@@ -610,6 +600,103 @@ const OrderPage = () => {
     ? (orderData.selectedPages.length > 0 ? orderData.selectedPages.length : (pdfPageCount || 0))
     : 0
 
+  const isPdfFileEntry = (file) => file && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || ''))
+  const isImageFileEntry = (file) => file && ((file.type || '').startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(file.name || ''))
+
+  const loadAndValidateUnlockedPdf = async (file) => {
+    const arrayBuffer = await file.arrayBuffer()
+    try {
+      const pdfDoc = await PDFDocument.load(arrayBuffer)
+      return { pdfDoc, pageCount: pdfDoc.getPageCount() }
+    } catch (err) {
+      const msg = String(err?.message || '').toLowerCase()
+      if (msg.includes('encrypt') || msg.includes('password')) {
+        const lockedErr = new Error(`"${file.name}" is password-protected or locked. Please remove the PDF password and upload an unlocked file.`)
+        lockedErr.isEncrypted = true
+        throw lockedErr
+      }
+      throw new Error(`Could not open "${file.name}". Please ensure it is a valid, uncorrupted PDF.`)
+    }
+  }
+
+  const renderImageToJpegBytes = async (file) => {
+    const img = await new Promise((resolve, reject) => {
+      const image = new Image()
+      image.onload = () => resolve(image)
+      image.onerror = reject
+      const reader = new FileReader()
+      reader.onload = (e) => { image.src = e.target.result }
+      reader.onerror = reject
+      reader.readAsDataURL(file)
+    })
+
+    const canvas = document.createElement('canvas')
+    canvas.width = img.width
+    canvas.height = img.height
+    const ctx = canvas.getContext('2d')
+    ctx.drawImage(img, 0, 0)
+
+    const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.98)
+    return await fetch(compressedDataUrl).then(res => res.arrayBuffer())
+  }
+
+  const mergeFilesIntoUnifiedPDF = async (files) => {
+    try {
+      setIsConvertingToPDF(true)
+      setConversionProgress(0)
+
+      const mergedDoc = await PDFDocument.create()
+      const pageDimensions = getPageSize(orderData.paperSize || 'A4')
+
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i]
+        setConversionMessage(`Combining file ${i + 1} of ${files.length} (${file.name})...`)
+
+        if (isPdfFileEntry(file)) {
+          const { pdfDoc: srcDoc } = await loadAndValidateUnlockedPdf(file)
+          const copiedPages = await mergedDoc.copyPages(srcDoc, srcDoc.getPageIndices())
+          copiedPages.forEach((p) => mergedDoc.addPage(p))
+        } else {
+          const imageBytes = await renderImageToJpegBytes(file)
+          const embeddedImage = await mergedDoc.embedJpg(imageBytes)
+          const imgDims = embeddedImage.scale(1)
+          const scale = Math.min(
+            pageDimensions.width / imgDims.width,
+            pageDimensions.height / imgDims.height
+          ) * 0.95
+          const scaledWidth = imgDims.width * scale
+          const scaledHeight = imgDims.height * scale
+          const page = mergedDoc.addPage([pageDimensions.width, pageDimensions.height])
+          page.drawImage(embeddedImage, {
+            x: (pageDimensions.width - scaledWidth) / 2,
+            y: (pageDimensions.height - scaledHeight) / 2,
+            width: scaledWidth,
+            height: scaledHeight
+          })
+        }
+
+        setConversionProgress(Math.round(((i + 1) / files.length) * 95))
+        await new Promise(resolve => setTimeout(resolve, 30))
+      }
+
+      setConversionMessage('Finalizing combined PDF...')
+      const pdfBytes = await mergedDoc.save()
+      const baseFirst = String(files[0]?.name || 'document').replace(/\.[^.]+$/, '').slice(0, 40)
+      const combinedName = `${baseFirst}_and_${files.length - 1}_more.pdf`
+      const pdfFile = new File([pdfBytes], combinedName, { type: 'application/pdf' })
+
+      setConversionProgress(100)
+      setConversionMessage('Combined PDF ready!')
+      await new Promise(resolve => setTimeout(resolve, 200))
+
+      return { pdfFile, pageCount: mergedDoc.getPageCount() }
+    } finally {
+      setIsConvertingToPDF(false)
+      setConversionProgress(0)
+      setConversionMessage('')
+    }
+  }
+
   // Auto-convert images to PDF with progress tracking
   const convertImagesToPDFWithProgress = async (imageFiles) => {
     try {
@@ -708,39 +795,63 @@ const OrderPage = () => {
 
   const handleFileChange = async (filesOrFile) => {
     if (!filesOrFile) return
+    setFileError(null)
 
     // Handle both single file and multiple files (guard empty FileList)
     const isArrayLike = typeof filesOrFile.length === 'number' && !(filesOrFile instanceof File)
     const fileList = isArrayLike ? Array.from(filesOrFile) : [filesOrFile]
     if (fileList.length === 0) return
-    const firstFile = fileList[0]
-    if (!firstFile) return
 
-    const isPdfFile = firstFile.type === 'application/pdf' || /\.pdf$/i.test(firstFile.name || '')
-    const isImageFile = (firstFile.type || '').startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(firstFile.name || '')
-
-    if (!isPdfFile && !isImageFile) {
-      alert('Unsupported file format. Please upload a PDF or JPG/PNG images (please save Word .doc/.docx files as PDF first).')
+    const unsupportedFile = fileList.find(f => !isPdfFileEntry(f) && !isImageFileEntry(f))
+    if (unsupportedFile) {
+      const msg = `Unsupported file format ("${unsupportedFile.name}"). Please select PDF or JPG/PNG/WEBP images (save Word .doc/.docx files as PDF first).`
+      setFileError(msg)
+      alert(msg)
       return
     }
 
+    const pdfFiles = fileList.filter(isPdfFileEntry)
+    const imageFiles = fileList.filter(isImageFileEntry)
+
     // CHECK WHATSAPP LINK VALIDATION
     if (isWaJobMode && waJobFilename) {
-      if (firstFile.name !== waJobFilename) {
-        alert(`🚨 ERROR: File Mismatch!\n\nThe file you selected ("${firstFile.name}") is different from the one sent on WhatsApp ("${waJobFilename}").\n\nPlease select the correct file to avoid printing errors.`);
+      const firstFile = fileList[0]
+      if (fileList.length > 1 || firstFile.name !== waJobFilename) {
+        alert(`🚨 ERROR: File Mismatch!\n\nThe file you selected ("${firstFile.name}") is different from the one sent on WhatsApp ("${waJobFilename}").\n\nPlease select the correct file to avoid printing errors.`)
         return
       }
     }
 
-    // CHECK LIMITS
+    // CHECK LIMITS (50 MB total across selected files)
     const totalSize = fileList.reduce((sum, f) => sum + f.size, 0)
     if (totalSize > MAX_FILE_SIZE) {
-      const displayName = fileList.length > 1 ? `${fileList.length} files` : firstFile.name
+      const displayName = fileList.length > 1 ? `${fileList.length} files` : fileList[0].name
       triggerOversizedFileWarning(displayName, totalSize)
       return
     }
-    if (fileList.length > MAX_IMAGES && isImageFile) {
+    if (imageFiles.length > MAX_IMAGES) {
       setSizeWarning({ show: true, type: 'count', fileName: null, fileSizeMB: null })
+      return
+    }
+
+    // Pre-validate every PDF before discarding current state (reject locked/password PDFs immediately)
+    let validatedSinglePdf = null
+    try {
+      if (pdfFiles.length === 1 && imageFiles.length === 0) {
+        const rawSingle = pdfFiles[0]
+        const singlePdfObj = rawSingle.type === 'application/pdf'
+          ? rawSingle
+          : new File([rawSingle], rawSingle.name, { type: 'application/pdf' })
+        const { pageCount } = await loadAndValidateUnlockedPdf(singlePdfObj)
+        validatedSinglePdf = { file: singlePdfObj, pageCount }
+      } else if (pdfFiles.length > 0) {
+        for (const pdfFile of pdfFiles) {
+          await loadAndValidateUnlockedPdf(pdfFile)
+        }
+      }
+    } catch (pdfErr) {
+      console.error('❌ PDF validation error:', pdfErr)
+      setFileError(pdfErr.message || 'This PDF cannot be read or is password-protected.')
       return
     }
 
@@ -755,14 +866,6 @@ const OrderPage = () => {
       setCurrentUploadRef(null)
     }
 
-    // CRITICAL: Reset edits state but DO NOT reset the entire PDF store/controller
-    // here. The controller is a singleton in the Zustand store — wiping it
-    // mid-flight orphans the instance that PDFEditorNew is about to call
-    // loadDocument() on. The controller's own loadDocument() correctly handles
-    // reloading a new file (it destroys the previous pdfDoc internally).
-    //
-    // We DO need to clear the stale thumbnails/pages from the pdfStore so the
-    // selector doesn't show the previous file's pages while the new one loads.
     setEditedPages({})
     if (resetPdfController) resetPdfController()
     usePDFStore.setState({
@@ -775,96 +878,79 @@ const OrderPage = () => {
       totalPages: 0,
     })
 
-    // Clear any pre-generated PDF and pre-uploaded URL from previous upload
     setReadyPDFBlob(null)
     setPreUploadedFileUrl(null)
     preUploadedFileUrlRef.current = null
     setUploadProgress(0)
 
-    // Check if it's PDF or images
-    if (isPdfFile) {
-      const pdfFileObj = firstFile.type === 'application/pdf'
-        ? firstFile
-        : new File([firstFile], firstFile.name, { type: 'application/pdf' })
-      // =========================================================================
-      // VISUAL NORMALIZATION: No longer modify the PDF file!
-      // The raw PDF is sent to the desktop app, which applies transformations.
-      // Visual A4 normalization is now applied during canvas rendering in
-      // documentLoader.ts for preview purposes only. 
-      // Background upload is skipped for large files to assume "Visual Only" mode.
-      // =========================================================================
-
-      // Use raw file directly
-      const normalizeResult = {
-        normalizedFile: pdfFileObj,
-        wasNormalized: false,
-        pageCount: 0,
-        orientations: []
-      }
+    if (validatedSinglePdf) {
+      const { file: pdfFileObj, pageCount } = validatedSinglePdf
+      const allPages = Array.from({ length: pageCount }, (_, i) => i + 1)
 
       setIsNormalizingPDF(false)
       setNormalizationProgress(100)
       setNormalizationMessage('Ready')
-
-      // Store page count (will be updated by pdf.js)
-      setPdfPageCount(0)
+      setPdfPageCount(pageCount)
 
       setOrderData(prev => ({
         ...prev,
         file: pdfFileObj,
         files: [],
         filename: pdfFileObj.name,
-        selectedPages: [],
+        selectedPages: allPages,
         selectedImages: []
       }))
       setShowEditor(false)
-
-      // Kick off background upload immediately on file select.
-      if (!backgroundSubmission) {
-        console.warn('⚠️ [FILE-CHANGE] Background submission toggle is OFF.')
-      } else {
-        generateInitialPDF(pdfFileObj, [])
-      }
-    } else if (isImageFile) {
-      // Images - auto-convert to PDF
+    } else if (pdfFiles.length > 1 || (pdfFiles.length >= 1 && imageFiles.length >= 1)) {
       try {
-        const allImages = fileList.filter(f => (f.type || '').startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(f.name || ''))
-
-        // Convert images to PDF with progress tracking
-        const { pdfFile, pageCount } = await convertImagesToPDFWithProgress(allImages)
+        const { pdfFile, pageCount } = await mergeFilesIntoUnifiedPDF(fileList)
 
         if (pdfFile.size > MAX_FILE_SIZE) {
           triggerOversizedFileWarning(pdfFile.name, pdfFile.size)
           return
         }
 
-        // Auto-select all pages - no need for page selector delay!
         const allPages = Array.from({ length: pageCount }, (_, i) => i + 1)
-
-        // Store page count for display
         setPdfPageCount(pageCount)
-
-        // Set the converted PDF as the file with ALL pages pre-selected
         setOrderData(prev => ({
           ...prev,
           file: pdfFile,
           files: [],
           filename: pdfFile.name,
-          selectedPages: allPages, // Auto-select all pages - no need for page selector!
+          selectedPages: allPages,
+          selectedImages: []
+        }))
+        setShowEditor(false)
+      } catch (mergeErr) {
+        console.error('❌ Error combining files:', mergeErr)
+        setFileError(mergeErr.message || 'Failed to combine selected files into a PDF.')
+      }
+    } else if (imageFiles.length > 0) {
+      try {
+        const { pdfFile, pageCount } = await convertImagesToPDFWithProgress(imageFiles)
+
+        if (pdfFile.size > MAX_FILE_SIZE) {
+          triggerOversizedFileWarning(pdfFile.name, pdfFile.size)
+          return
+        }
+
+        const allPages = Array.from({ length: pageCount }, (_, i) => i + 1)
+        setPdfPageCount(pageCount)
+
+        setOrderData(prev => ({
+          ...prev,
+          file: pdfFile,
+          files: [],
+          filename: pdfFile.name,
+          selectedPages: allPages,
           selectedImages: []
         }))
 
         setShowEditor(false)
-
-        // Pre-generate PDF immediately after conversion (for instant submit)
-        generateInitialPDF(pdfFile, allPages)
-
       } catch (error) {
         console.error('❌ Error converting images:', error)
-        console.error('Error details:', error?.message, error?.stack)
         const errorMsg = error?.message || 'Unknown error occurred'
-        alert('Failed to convert images to PDF: ' + errorMsg)
-        // Reset state
+        setFileError('Failed to convert images to PDF: ' + errorMsg)
         setIsConvertingToPDF(false)
         setConversionProgress(0)
         setConversionMessage('')
@@ -1162,38 +1248,13 @@ const OrderPage = () => {
     }
   }
 
-  // Background PDF regeneration when edits are saved
-  // Generate initial PDF right after upload (even without edits) AND upload it
-  const generateInitialPDF = async (file, selectedPages = []) => {
-    setIsGeneratingPDF(true)
-
-    try {
-      // For PDFs, just use the original file
-      if (file && file.type === 'application/pdf') {
-        setReadyPDFBlob(file)
-
-        // Upload immediately in background (fire-and-forget — let it run)
-        uploadInBackground(file).catch((e) => {
-          console.error('❌ [INIT-PDF] uploadInBackground threw:', e)
-        })
-      } else {
-        console.warn('⚠️ [INIT-PDF] File is not a PDF, skipping background upload. type=', file?.type)
-      }
-    } catch (error) {
-      console.error('❌ [INIT-PDF] Error preparing PDF:', error)
-    } finally {
-      setIsGeneratingPDF(false)
-    }
-  }
-
-  // Upload file in background immediately after PDF is ready
+  // Prepare upload strictly on Pay click (no background upload before customer taps Pay)
   const uploadInBackground = (file, force = false) => {
-    if (!file || !shopId) return Promise.resolve(null)
+    if (!file || !shopId || !force) return Promise.resolve(null)
     if (file.size > MAX_FILE_SIZE) {
       triggerOversizedFileWarning(file.name, file.size)
       return Promise.resolve(null)
     }
-    if (!backgroundSubmission && !force) return Promise.resolve(null)
 
     const originalName = file.name || 'document.pdf'
     const fileName = `${shopId}/${Date.now()}_${sanitizeFilename(originalName)}`
@@ -1206,7 +1267,7 @@ const OrderPage = () => {
       uploadContextRef.current = { fileName, pendingJobId: null }
 
       try {
-        setSubmitPopupMessage('Uploading in background...')
+        setSubmitPopupMessage('Uploading document... 0%')
         localStorage.setItem('printget_active_upload_name', fileName)
 
         const uploadResult = await uploadFileChunked(
@@ -1321,8 +1382,8 @@ const OrderPage = () => {
           return
         }
         setReadyPDFBlob(pdfBlob)
-        // Upload the new edited PDF immediately
-        uploadInBackground(pdfBlob)
+        setPreUploadedFileUrl(null)
+        preUploadedFileUrlRef.current = null
       }
     } catch (error) {
       console.error('❌ Error pre-generating PDF:', error)
@@ -1530,13 +1591,20 @@ const OrderPage = () => {
   }
 
   const handleSubmitOrder = async () => {
+    if (submitLockRef.current || isSubmitting) {
+      return
+    }
+    submitLockRef.current = true
+
     if (shop && !isShopAvailable(shop)) {
+      submitLockRef.current = false
       alert('This shop is currently closed or offline. Please choose an open shop or wait until opening hours.')
       return
     }
 
     const numericCopies = parseInt(orderData.copies, 10)
     if (!Number.isFinite(numericCopies) || numericCopies < 1) {
+      submitLockRef.current = false
       alert('Please enter at least 1 copy')
       return
     }
@@ -1544,15 +1612,18 @@ const OrderPage = () => {
     if (orderData.file) {
       const isPdf = orderData.file.type === 'application/pdf' || /\.pdf$/i.test(orderData.file.name || '')
       if (isPdf && orderData.selectedPages.length === 0) {
+        submitLockRef.current = false
         alert('Please select at least one page to print')
         return
       }
     } else if (orderData.files && orderData.files.length > 0) {
       if (orderData.selectedImages.length === 0) {
+        submitLockRef.current = false
         alert('Please select at least one image to print')
         return
       }
     } else {
+      submitLockRef.current = false
       alert('Please upload a file')
       return
     }
@@ -1610,6 +1681,8 @@ const OrderPage = () => {
           await startPhonePeCheckoutForJob(waJobId)
         } catch (payErr) {
           console.error('PhonePe redirect failed:', payErr)
+          submitLockRef.current = false
+          setIsSubmitting(false)
           navigate(`/status/${waJobId}`, {
             state: { paymentFailed: true, paymentMessage: payErr?.message || 'Could not open payment page. Please try again.' }
           })
@@ -1617,7 +1690,7 @@ const OrderPage = () => {
         return
       }
 
-      // ── ENSURE FILE IS FULLY UPLOADED BEFORE OPENING PHONEPE ──
+      // ── UPLOAD FILE CLEANLY ON PAY TAP ──
       let finalFileUrl = preUploadedFileUrlRef.current || preUploadedFileUrl
       if (!finalFileUrl) {
         setShowSubmitPopup(true)
@@ -1636,6 +1709,7 @@ const OrderPage = () => {
           if (fileToUpload.size > MAX_FILE_SIZE) {
             setShowSubmitPopup(false)
             setIsSubmitting(false)
+            submitLockRef.current = false
             triggerOversizedFileWarning(fileToUpload.name || orderData.filename, fileToUpload.size)
             return
           }
@@ -1693,6 +1767,8 @@ const OrderPage = () => {
         await startPhonePeCheckoutForJob(jobId)
       } catch (payErr) {
         console.error('PhonePe redirect failed:', payErr)
+        submitLockRef.current = false
+        setIsSubmitting(false)
         navigate(`/status/${jobId}`, {
           state: { paymentFailed: true, paymentMessage: payErr?.message || 'Could not open payment page. Please try again.' }
         })
@@ -1701,232 +1777,7 @@ const OrderPage = () => {
       setShowSubmitPopup(false)
       alert('Failed to submit order: ' + error.message)
       setIsSubmitting(false)
-    }
-  }
-
-  const _handleSubmitOrderOLD = async () => {
-    if (!orderData.customerName) {
-      alert('Please enter customer name')
-      return
-    }
-
-    // Validate file uploads
-    if (orderData.file) {
-      // Check if PDF has pages selected
-      if (orderData.file.type === 'application/pdf' && orderData.selectedPages.length === 0) {
-        alert('Please select at least one page to print')
-        return
-      }
-    } else if (orderData.files && orderData.files.length > 0) {
-      // Check if images are selected
-      if (orderData.selectedImages.length === 0) {
-        alert('Please select at least one image to print')
-        return
-      }
-    } else {
-      alert('Please upload a file')
-      return
-    }
-
-    // Show popup immediately
-    setShowSubmitPopup(true)
-    setSubmitPopupMessage('Preparing your order...')
-    setIsSubmitting(true)
-    const popupStartTime = performance.now()
-
-    try {
-      let fileUrl = null
-
-      // ⚡ INSTANT SUBMIT: Check if we already uploaded the file in background
-      if (preUploadedFileUrl) {
-        fileUrl = preUploadedFileUrl
-        setSubmitPopupMessage('Finalizing order...')
-      } else if (currentUploadRef && isUploading) {
-        // Background upload is still running - continue from its progress
-        setSubmitPopupMessage(`Uploading... ${Math.round(backgroundUploadProgress)}%`)
-
-        // Wait for background upload to complete using ref for reliable polling
-        try {
-          const backgroundResult = await new Promise((resolve, reject) => {
-            const checkInterval = setInterval(() => {
-              // Check ref instead of state for reliable polling
-              if (preUploadedFileUrlRef.current) {
-                clearInterval(checkInterval)
-                resolve(preUploadedFileUrlRef.current)
-              }
-            }, 100)
-
-            // Timeout after 120 seconds
-            setTimeout(() => {
-              clearInterval(checkInterval)
-              reject(new Error('Background upload timeout'))
-            }, 1800000)
-          })
-
-          fileUrl = backgroundResult
-          setSubmitPopupMessage('Finalizing order...')
-        } catch (error) {
-          // Cancel background and start fresh
-          if (currentUploadRef) {
-            currentUploadRef.abort()
-            setCurrentUploadRef(null)
-          }
-          // Continue to fallback upload below
-        }
-      }
-
-      if (!fileUrl) {
-        // Fallback: Upload now if not pre-uploaded
-        // Start visual progress from where background left off
-        const startProgress = backgroundUploadProgress > 0 ? backgroundUploadProgress : 0
-
-        let fileToUpload = null
-        const hasEdits = Object.keys(editedPages).length > 0
-
-        // Handle different file types
-        if (orderData.file) {
-          // Check if we have pre-generated PDF with edits
-          if (hasEdits && readyPDFBlob) {
-            fileToUpload = readyPDFBlob
-          } else if (readyPDFBlob) {
-            fileToUpload = readyPDFBlob
-          } else {
-            // Use original file
-            fileToUpload = orderData.file
-          }
-        } else if (orderData.files && orderData.files.length > 0) {
-          // Multiple images - use pre-generated PDF if available
-          if (readyPDFBlob) {
-            fileToUpload = readyPDFBlob
-          } else {
-            setSubmitPopupMessage('Creating PDF from images...')
-            fileToUpload = await createPDFFromImages(orderData.files, orderData.selectedImages, previewPageSize, orderData.pagesPerSheet)
-          }
-        } else {
-          throw new Error('No file to upload')
-        }
-
-        // Upload the file with chunked upload - continue from background progress
-        setSubmitPopupMessage(`Uploading... ${Math.round(startProgress)}%`)
-
-        const quickFileResult = await uploadFileChunked(fileToUpload, shopId, (bytesUploaded, bytesTotal, percentage) => {
-          // Show smooth continuation from background progress
-          const actualProgress = parseFloat(percentage)
-          const visualProgress = Math.max(actualProgress, startProgress)
-          setUploadProgress(visualProgress)
-          setSubmitPopupMessage(`Uploading... ${Math.round(visualProgress)}%`)
-        })
-
-        if (quickFileResult.error) throw new Error('File upload failed: ' + quickFileResult.error.message)
-
-        fileUrl = quickFileResult.data.publicUrl
-      }
-
-      // Create job record with the uploaded file URL
-      setSubmitPopupMessage('Finalizing order...')
-      const jobData = {
-        shop_id: shopId,
-        filename: orderData.filename,
-        file_url: fileUrl,
-        copies: orderData.copies,
-        paper_size: orderData.paperSize,
-        color_mode: orderData.colorMode,
-        print_type: orderData.printType,
-        pages_per_sheet: orderData.pagesPerSheet,
-        customer_name: orderData.customerName,
-        customer_email: orderData.customerEmail || null,
-        customer_phone: orderData.customerPhone || null,
-        total_cost: costInfo.cost,
-        shop_cost: costInfo.shopCost ?? costInfo.cost,
-        platform_fee: costInfo.platformBuffer ?? 0,
-        selected_pages: orderData.selectedPages,
-        total_pages: pdfPageCount
-      }
-
-      // Export recipe if using new controller
-      let recipe = null
-      let hasEdits = false
-
-      if (USE_NEW_PDF_CONTROLLER && controller) {
-        try {
-          recipe = controller.exportRecipe()
-          // Check if any page has edits in the recipe
-          if (recipe && recipe.pages && Array.isArray(recipe.pages)) {
-            hasEdits = recipe.pages.some(p => p.hasEdits === true)
-          }
-        } catch (recipeError) {
-          console.error('❌ Failed to export recipe:', recipeError)
-        }
-      } else {
-        // Fallback checks
-        hasEdits = Object.keys(editedPages).length > 0
-      }
-
-      const jobResult = await submitPrintJob({
-        ...jobData,
-        recipe: recipe ? JSON.stringify(recipe) : null,
-        has_edits: hasEdits
-      })
-      if (jobResult.error) throw new Error('Failed to submit order: ' + jobResult.error.message)
-      const jobId = jobResult.data.id
-
-      if (isWaJobMode && waJobId) {
-        import('../utils/supabase').then(({ supabase }) => {
-          supabase.from('print_jobs').delete().eq('id', waJobId).then(() => console.log('Deleted old WA job'))
-        })
-      }
-
-      // Ensure popup shows for at least 1.5 seconds for visual feedback
-      const popupElapsed = performance.now() - popupStartTime
-      const minPopupTime = 1500
-      if (popupElapsed < minPopupTime) {
-        setSubmitPopupMessage('Order submitted! ✓')
-        await new Promise(resolve => setTimeout(resolve, minPopupTime - popupElapsed))
-      }
-
-      // Save order ID for tracking (in case user navigates away)
-      localStorage.setItem('printget_recent_order', JSON.stringify(createRecentOrderPayload(jobResult.data, { shopId })))
-
-      // Save to full order history
-      try {
-        const history = JSON.parse(localStorage.getItem('printget_order_history') || '[]')
-        if (!history.includes(jobId)) {
-          history.push(jobId)
-          localStorage.setItem('printget_order_history', JSON.stringify(history))
-        }
-      } catch (e) {
-        console.error('Failed to save to order history', e)
-      }
-      // Navigate to status page
-      navigate(`/status/${jobId}`)
-
-      // BACKGROUND: Process PDF pages if needed (after navigation)
-      if (orderData.file?.type === 'application/pdf' && orderData.selectedPages.length > 0 && orderData.selectedPages.length < orderData.file.size) {
-        ; (async () => {
-            try {
-              const processedFile = await processSelectedPages(orderData.file, orderData.selectedPages)
-              const processedResult = await uploadFileChunked(processedFile, shopId)
-
-              if (processedResult.error) {
-                console.error('❌ Background processing failed:', processedResult.error)
-                return
-              }
-
-              // Update with processed file
-              await updatePrintJob(jobId, { file_url: processedResult.data.publicUrl })
-            } catch (bgError) {
-              console.error('❌ Background processing error:', bgError)
-            }
-          })()
-      }
-
-      // Navigate immediately to Payment Page
-      navigate(`/payment/${jobId}`)
-
-    } catch (error) {
-      console.error('❌ Error submitting order:', error)
-      alert('Failed to submit order: ' + error.message)
-      setIsSubmitting(false)
+      submitLockRef.current = false
     }
   }
 
@@ -2195,6 +2046,22 @@ const OrderPage = () => {
           {/* File Upload */}
           <div>
             <label className="block text-xs sm:text-sm font-medium mb-2">Upload Document</label>
+            {fileError && (
+              <div className="mb-3 rounded-xl bg-red-50 border border-red-200 p-3 flex items-start justify-between gap-2 text-xs sm:text-sm text-red-800">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                  <span className="font-medium">{fileError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFileError(null)}
+                  className="text-red-500 hover:text-red-700 shrink-0"
+                  aria-label="Dismiss error"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
             <div
               id="upload-section"
               className={`border-2 border-dashed rounded-lg p-8 text-center transition-colors ${dragActive ? 'border-blue-500 bg-blue-50' : 'border-gray-300'
@@ -2301,14 +2168,6 @@ const OrderPage = () => {
                     >
                       Remove
                     </button>
-
-                    <button
-                      onClick={() => setShowBackgroundInfo(true)}
-                      className="flex items-center gap-1.5 text-[10px] sm:text-xs text-gray-500 hover:text-blue-600 transition-colors bg-gray-50 px-2.5 py-1.5 rounded-full border border-gray-100 shadow-sm"
-                    >
-                      <Info className="w-3.5 h-3.5" />
-                      background submission : {backgroundSubmission ? 'ON' : 'OFF'}
-                    </button>
                   </div>
                 </div>
               ) : (
@@ -2332,18 +2191,8 @@ const OrderPage = () => {
                     Choose Files
                   </label>
                   <p className="text-xs text-gray-500 mt-2">
-                    Supported: PDF, Images (JPG, PNG) - Multiple images allowed • Max 50 MB
+                    Supported: PDF, Images (JPG, PNG) - Multiple files allowed &amp; combined automatically • Max 50 MB
                   </p>
-
-                  <div className="mt-6 flex justify-center">
-                    <button
-                      onClick={() => setShowBackgroundInfo(true)}
-                      className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-blue-600 transition-colors bg-gray-50 px-3 py-1.5 rounded-full border border-gray-100 shadow-sm"
-                    >
-                      <Info className="w-3.5 h-3.5" />
-                      background submission : {backgroundSubmission ? 'ON' : 'OFF'}
-                    </button>
-                  </div>
                 </div>
               )}
             </div>
@@ -2383,71 +2232,6 @@ const OrderPage = () => {
               </div>
             )}
           </div>
-
-          {/* Background Submission Info Popup */}
-          {showBackgroundInfo && (
-            <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-fade-in">
-              <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden animate-scale-in">
-                <div className="bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-4 flex justify-between items-center">
-                  <div className="flex items-center gap-2 text-white">
-                    <Info className="w-5 h-5 opacity-80" />
-                    <h3 className="font-bold">Background Submission</h3>
-                  </div>
-                  <button
-                    onClick={() => setShowBackgroundInfo(false)}
-                    className="text-white/80 hover:text-white transition-colors"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                </div>
-
-                <div className="p-6 space-y-6">
-                  <div className="flex items-center justify-between p-4 bg-gray-50 rounded-xl border border-gray-100">
-                    <div className="flex flex-col">
-                      <span className="font-semibold text-gray-900">Status</span>
-                      <span className={`text-xs font-medium ${backgroundSubmission ? 'text-green-600' : 'text-amber-600'}`}>
-                        {backgroundSubmission ? 'Recommended' : 'Manual Upload'}
-                      </span>
-                    </div>
-                    <button
-                      onClick={() => setBackgroundSubmission(!backgroundSubmission)}
-                      className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors duration-200 focus:outline-none ${backgroundSubmission ? 'bg-blue-600' : 'bg-gray-300'
-                        }`}
-                    >
-                      <span
-                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform duration-200 ${backgroundSubmission ? 'translate-x-6' : 'translate-x-1'
-                          }`}
-                      />
-                    </button>
-                  </div>
-
-                  {!backgroundSubmission && (
-                    <div className="p-3 bg-amber-50 rounded-lg border border-amber-100 flex gap-3">
-                      <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0" />
-                      <p className="text-xs text-amber-800 font-medium">
-                        Not recommended; it may cause delays in file upload. For faster submission, keep it ON.
-                      </p>
-                    </div>
-                  )}
-
-                  <div className="bg-blue-50/50 p-4 rounded-xl border border-blue-100">
-                    <p className="text-[12px] leading-relaxed text-blue-900 font-medium">
-                      We don't share your document with the Xerox center until the submit button is clicked. Background upload is intended for faster upload while you're editing and selecting page settings. All your settings and edit preferences will be safely transferred to the chosen Xerox shop when you click the submit button.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="px-5 py-4 bg-gray-50 flex justify-end">
-                  <button
-                    onClick={() => setShowBackgroundInfo(false)}
-                    className="px-6 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 transition-all shadow-md active:scale-95"
-                  >
-                    Got it
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* All Paper Sizes Popup */}
           {showAllPaperSizes && (

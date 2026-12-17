@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { enforceRateLimit } from './lib/rateLimit.js';
 
 /**
  * GET /api/maps?mode=forward&address=...  (also /api/geocode-address via rewrite)
@@ -176,7 +177,22 @@ async function getPublicShopInfo(req, res) {
 export default function handler(req, res) {
   const mode = String(req.query.mode || '').toLowerCase();
   if (mode === 'shop') {
+    if (!enforceRateLimit(req, res, {
+      scope: 'maps-shop',
+      maxRequests: 60,
+      windowMs: 60_000,
+    })) {
+      return;
+    }
     return getPublicShopInfo(req, res);
+  }
+  if (!enforceRateLimit(req, res, {
+    scope: 'maps-geocode',
+    maxRequests: 30,
+    windowMs: 60_000,
+    message: 'Too many location requests. Please wait a minute.',
+  })) {
+    return;
   }
   if (mode === 'reverse' || (req.query.lat !== undefined && req.query.lng !== undefined && !req.query.address)) {
     return reverseGeocode(req, res);

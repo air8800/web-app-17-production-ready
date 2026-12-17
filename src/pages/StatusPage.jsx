@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import { useParams, Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
-import { confirmPhonePeReturn, startPhonePeCheckoutForJob } from '../services/paymentService'
-import { getJobStatus, getShopInfo, subscribeToJobUpdates, startJobStatusPolling, formatCurrency, updatePrintJob } from '../utils/supabase'
+import { confirmPhonePeReturn, verifyPhonePePayment, startPhonePeCheckoutForJob } from '../services/paymentService'
+import { getJobStatus, getShopInfo, subscribeToJobUpdates, startJobStatusPolling, formatCurrency, saveJobNotificationEmail } from '../utils/supabase'
 import { Mail, Upload, AlertCircle, RefreshCw, X, CheckCircle2, Store, Printer, Package, CreditCard, Clock, ArrowLeft, FileText, Palette, Copy as CopyIcon, User, Wifi, WifiOff, PartyPopper, HandCoins, Home, MapPin, Phone } from 'lucide-react'
 import useUploadStore from '../stores/uploadStore'
 
@@ -40,7 +40,7 @@ const StatusPage = () => {
   // Last known progress — survives page refresh
   const lastKnownProgress = parseFloat(localStorage.getItem(`printget_upload_progress_${jobId}`) || '0')
   // Interrupted: server still thinks upload is in progress, but no upload is running in this tab
-  const isInterrupted = job && job.file_url === '__uploading__' && !isThisJobUploading && !isUploadDone && !isUploadError
+  const isInterrupted = job && (job.is_uploading || job.file_url === '__uploading__') && !isThisJobUploading && !isUploadDone && !isUploadError
 
   // Email notification state
   const [notifEmail, setNotifEmail] = useState('')
@@ -151,8 +151,6 @@ const StatusPage = () => {
   }, [phonePeOrderId, jobId])
 
   useEffect(() => {
-    if (phonePeOrderId) return
-
     if (jobId === 'demo' || jobId === 'test') {
       setJob({
         id: 'demo',
@@ -173,46 +171,74 @@ const StatusPage = () => {
       setShop({
         name: 'Campus Xerox & Digital Prints',
         address: 'Near Main College Gate, FC Road, Pune',
-        phone: '9876543210'
+        phone: '98XXXXXX10'
       })
       setLoading(false)
       setConnectionStatus('connected')
       return
     }
 
-    loadJobStatus()
+    if (!phonePeOrderId) {
+      loadJobStatus()
+    }
 
-    if (jobId === 'demo' || jobId === 'test') return
-
-    // Set up real-time subscription
-    
+    // Set up real-time subscription (always active, even if initial PhonePe return hit PENDING)
     const subscription = subscribeToJobUpdates(jobId, (updatedJob) => {
-      
       setJob(updatedJob)
       setLastUpdated(new Date())
       setConnectionStatus('connected')
     })
 
-    // Set up polling as backup (every 30 seconds)
-    const stopPolling = startJobStatusPolling(jobId, (updatedJob) => {
-      
+    // Poll faster (5s) while unpaid/processing, slower (30s) after paid
+    const isCurrentlyUnpaid = !job || job.payment_status !== 'paid'
+    const pollMs = isCurrentlyUnpaid ? 5000 : 30000
+    let checkingGateway = false
+
+    const stopPolling = startJobStatusPolling(jobId, async (updatedJob) => {
       setJob(prevJob => {
-        if (!prevJob || prevJob.updated_at !== updatedJob.updated_at) {
+        if (!prevJob || prevJob.updated_at !== updatedJob.updated_at || prevJob.payment_status !== updatedJob.payment_status) {
           setLastUpdated(new Date())
           return updatedJob
         }
         return prevJob
       })
-    }, 30000)
+
+      if (updatedJob?.payment_status === 'paid') {
+        setPaymentNotice(null)
+        if (phonePeOrderId) {
+          const next = new URLSearchParams(searchParams)
+          next.delete('orderId')
+          setSearchParams(next, { replace: true })
+        }
+        return
+      }
+
+      if (phonePeOrderId && !confirmingPayment && !checkingGateway) {
+        checkingGateway = true
+        try {
+          const res = await verifyPhonePePayment(phonePeOrderId, { jobId })
+          if (res?.success && res?.state === 'COMPLETED') {
+            setPaymentNotice(null)
+            const next = new URLSearchParams(searchParams)
+            next.delete('orderId')
+            setSearchParams(next, { replace: true })
+            await loadJobStatus()
+          }
+        } catch (_) {
+          // Ignore transient polling failures
+        } finally {
+          checkingGateway = false
+        }
+      }
+    }, pollMs)
 
     return () => {
-      
       if (subscription && subscription.unsubscribe) {
         subscription.unsubscribe()
       }
       stopPolling()
     }
-  }, [jobId, phonePeOrderId])
+  }, [jobId, phonePeOrderId, confirmingPayment, job?.payment_status])
 
   const loadJobStatus = async () => {
     if (jobId === 'demo' || jobId === 'test') return  // Skip Supabase for demo mode
@@ -334,8 +360,9 @@ const StatusPage = () => {
     setEmailError('')
     setEmailSaving(true)
     try {
-      const { error: saveErr } = await updatePrintJob(job.id, { customer_email: notifEmail.trim() })
+      const { error: saveErr } = await saveJobNotificationEmail(job.id, notifEmail.trim())
       if (saveErr) throw new Error(saveErr.message || 'Failed to save email')
+      setJob(prev => (prev ? { ...prev, has_customer_email: true } : prev))
       setEmailSaved(true)
       localStorage.setItem('printget_user_email', notifEmail.trim())
     } catch (err) {
@@ -469,6 +496,15 @@ const StatusPage = () => {
           </Link>
           <InstallButton fullOnMobile />
         </div>
+
+        {(jobId === 'demo' || jobId === 'test') && (
+          <div className="mb-4 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 flex items-center gap-2.5 text-amber-900">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <p className="text-xs font-bold">
+              DEMO PREVIEW — Sample order data for preview only. Not a real paid print job.
+            </p>
+          </div>
+        )}
 
         {(paymentNotice || isUnpaid) && (
           <div className={`mb-5 rounded-2xl p-4 sm:p-5 border shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
@@ -928,7 +964,7 @@ const StatusPage = () => {
         )}
 
         {/* Email Notification Card */}
-        {job && !job.customer_email && !isCompleted && !isCancelled && (
+        {job && !job.customer_email && !job.has_customer_email && !isCompleted && !isCancelled && (
           <div className="mb-5">
             {emailSaved ? (
               <div className="bg-gradient-to-br from-green-50 to-emerald-50 border border-green-200/70 rounded-3xl p-5 flex items-start gap-4 shadow-sm">

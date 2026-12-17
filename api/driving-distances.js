@@ -5,6 +5,7 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
+import { enforceRateLimit } from './lib/rateLimit.js';
 
 const GOOGLE_DISTANCE_MATRIX = 'https://maps.googleapis.com/maps/api/distancematrix/json';
 const OLA_DISTANCE_MATRIX = 'https://api.olamaps.io/routing/v1/distanceMatrix';
@@ -192,6 +193,15 @@ export default async function handler(req, res) {
 
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  if (!enforceRateLimit(req, res, {
+    scope: 'driving-distances',
+    maxRequests: 30,
+    windowMs: 60_000,
+    message: 'Too many distance requests. Please wait a minute.',
+  })) {
+    return;
   }
 
   const { origin, destinations } = req.body || {};

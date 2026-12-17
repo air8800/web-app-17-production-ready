@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { Link } from 'react-router-dom'
 import { getAllActiveShops, getJobStatus } from '../utils/supabase'
+import { isDemoShop } from '../utils/demoShops'
 import {
   getDrivingDistanceKm,
   getDrivingDistanceLabel,
@@ -382,7 +383,12 @@ const HomePage = () => {
   const loadRecentShops = () => {
     try {
       const recent = JSON.parse(localStorage.getItem('recentShops') || '[]')
-      setRecentShops(recent)
+      const stored = Array.isArray(recent) ? recent : []
+      const visible = stored.filter((shop) => !isDemoShop(shop))
+      if (visible.length !== stored.length) {
+        localStorage.setItem('recentShops', JSON.stringify(visible))
+      }
+      setRecentShops(visible)
     } catch (error) {
       console.error('❌ Error loading recent shops:', error)
     }
@@ -698,7 +704,19 @@ const HomePage = () => {
         {/* City Selection & Shop Finder */}
 
         {/* City Selection & Shop Finder */}
-        {!loading && !error && (
+        {!loading && !error && shops.length === 0 && (
+          <div className="max-w-md mx-auto text-center py-20 px-8 bg-white/50 rounded-3xl border border-gray-100 backdrop-blur-sm animate-fadeIn">
+            <div className="w-20 h-20 bg-gray-50 rounded-2xl mx-auto mb-6 flex items-center justify-center shadow-inner">
+              <Store className="w-10 h-10 text-gray-300" />
+            </div>
+            <h3 className="text-2xl font-bold text-gray-900 mb-3">No print shops listed yet</h3>
+            <p className="text-gray-500 text-lg">
+              Shops will appear here when they are ready to take orders.
+            </p>
+          </div>
+        )}
+
+        {!loading && !error && shops.length > 0 && (
           <div className="animate-fadeInUp py-8 sm:py-12" id="city-selection">
             <div className="max-w-5xl mx-auto px-4">
               <div className="text-center mb-16 relative z-10">

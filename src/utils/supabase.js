@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import * as tus from 'tus-js-client'
 import { enrichShopWithCoordinates } from './location'
 import { computePrintOrderCost } from './printPricing'
+import { isDemoShop } from './demoShops'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -145,6 +146,12 @@ export const getShopInfo = async (shopId, { includeInactiveFallback = false } = 
       throw new Error('Shop ID is required')
     }
 
+    // Demo shops stay hidden from new orders. Existing order status can still
+    // resolve a name through the inactive fallback.
+    if (isDemoShop(shopId) && !includeInactiveFallback) {
+      return { data: null, error: { message: 'Shop not found or inactive' } }
+    }
+
     const { data, error } = await supabase
       .from('shops')
       .select('*')
@@ -197,7 +204,8 @@ export const getAllActiveShops = async () => {
       throw new Error(`Failed to fetch shops: ${error.message}`)
     }
 
-    return { data: (data || []).map(enrichShopWithCoordinates), error: null }
+    const publicShops = (data || []).filter((shop) => !isDemoShop(shop))
+    return { data: publicShops.map(enrichShopWithCoordinates), error: null }
 
   } catch (error) {
     console.error('❌ Shops fetch error:', error)

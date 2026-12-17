@@ -29,8 +29,8 @@ export default function handler(req, res) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta property="og:title" content="Pay Securely via PhonePe - PrintGet">
-  <meta property="og:description" content="Tap here to complete your print order securely.">
+  <meta property="og:title" content="Pay via PhonePe · PrintGet">
+  <meta property="og:description" content="PrintGet · Verified Checkout">
   <meta property="og:image" content="${APP_URL}/og-image.png">
   <meta property="og:url" content="${APP_URL}">
   <meta property="og:type" content="website">

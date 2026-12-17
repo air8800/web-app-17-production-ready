@@ -1,4 +1,5 @@
 // Seeded demo shops. Kept out of the public shop list and order flow.
+// Live shop 1891a9a0-5445-49e9-b143-be5bb01d9826 (shivam) is not in this set.
 // A shop added after this set still appears once it is active.
 const DEMO_SHOP_IDS = new Set([
   '11be46de-0e4f-4d52-a492-10c136d72c6a',
@@ -14,7 +15,6 @@ const DEMO_SHOP_IDS = new Set([
   'f82fc288-ada6-49b8-80ce-c0336d4e60e2',
   'c0378c4c-58ca-453b-a8c2-6d0d59db6e8d',
   '4f536e1d-10cb-4713-b28a-26cb634f7a98',
-  '1891a9a0-5445-49e9-b143-be5bb01d9826',
 ])
 
 export const isDemoShop = (shopOrId) => {
